@@ -493,7 +493,7 @@ export function SlidesStudio(props: StudioProps) {
             request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn((x) => x && { ...x, phase: { kind: "reading", files: x.files } });
-            if (typeof payload.token === "string") turnStop.onTurnToken(entry, payload.token);
+            if (typeof payload.token === "string") turnStop.onTurnToken(entry, payload.token, typeof payload.messageId === "string" ? payload.messageId : undefined);
           } else if (ev.event === "writing") {
             const phase: TurnPhase = payload.part === "slide" ? { kind: "slide", index: payload.index } : { kind: payload.part === "data" ? "data" : "reply" };
             setTurn((x) => x && { ...x, phase });

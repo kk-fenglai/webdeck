@@ -891,3 +891,256 @@ test("R2-5 (slides): clicking Stop while draft.saved() is still running (before 
     globalThis.fetch = origFetch;
   }
 });
+
+test("R3-1 (slides answered / no new version): late DELETE /lock with turnStatus=saved must NOT claim 已停止 or put prompt back", async () => {
+  const baseUpdatedAt = "2026-01-01T00:00:00.000Z";
+  const token = "2026-12-31T10:05:00.000Z";
+
+  // 1. Same-tab: POST /chat sent turn(m1, token), AI finished with saveReply, DELETE /lock returns turnStatus: "saved"
+  const tab = await openTab("slides", { markdown: "# Cover\n", changedAt: baseUpdatedAt }, { lang: "zh" });
+  await tab.type("这页有多少个数字？");
+  let sseController!: ReadableStreamDefaultController<Uint8Array>;
+  const enc = new TextEncoder();
+  const sseBody = new ReadableStream<Uint8Array>({ start(c) { sseController = c; } });
+  let sentMessageId: string | undefined;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url);
+    if (u.endsWith("/chat") && init?.method === "POST") {
+      sseController.enqueue(enc.encode(`event: turn\ndata: ${JSON.stringify({ messageId: "m1", token })}\n\n`));
+      return new Response(sseBody, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    if (u.endsWith("/lock") && init?.method === "DELETE") {
+      const body = init.body ? (JSON.parse(init.body as string) as { messageId?: string }) : {};
+      sentMessageId = body.messageId;
+      return Response.json({
+        stopped: false,
+        versionId: null,
+        changedAt: baseUpdatedAt,
+        message: null,
+        ...(body.messageId === "m1" ? { turnStatus: "saved" } : {}),
+      });
+    }
+    return origFetch(url, init);
+  }) as typeof fetch;
+
+  try {
+    await tab.send();
+    await new Promise((r) => setTimeout(r, 20));
+    await tab.press("停止");
+
+    assert.equal(sentMessageId, "m1", "DELETE /lock must pass the turn's messageId");
+    assert.equal(tab.text().includes("已停止"), false, "must NOT falsely claim 已停止 after saveReply");
+    assert.equal(tab.box(), "", "must NOT put prompt back into composer after saveReply");
+  } finally {
+    try { sseController.close(); } catch {}
+    globalThis.fetch = origFetch;
+  }
+
+  // 2. Reloaded tab: first DELETE response lost while AI finished with saveReply -> retry Stop must NOT claim 已停止 or duplicate prompt
+  const tab2 = await openTab("slides", {
+    markdown: "# Cover\n",
+    changedAt: baseUpdatedAt,
+    messages: [{ id: "m1", role: "user", content: "这页有多少个数字？", slideIndex: null, attachments: [] }],
+    lock: { state: "mine", elapsedMs: 2000, token, versionId: null },
+  }, { lang: "zh" });
+
+  let calls = 0;
+  let retryMessageId: string | undefined;
+  const origFetch2 = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith("/lock") && init?.method === "DELETE") {
+      calls++;
+      const body = init.body ? (JSON.parse(init.body as string) as { messageId?: string }) : {};
+      if (calls === 1) {
+        tab2.project.messages = [
+          { id: "m1", role: "user", content: "这页有多少个数字？", slideIndex: null, attachments: [] },
+          { id: "a1", role: "assistant", content: "一共有 3 个数字。", slideIndex: null, attachments: [] },
+        ];
+        tab2.project.lock = { state: "free", versionId: null, changedAt: baseUpdatedAt };
+        throw new TypeError("Failed to fetch");
+      }
+      retryMessageId = body.messageId;
+      return Response.json({
+        stopped: false,
+        versionId: null,
+        changedAt: baseUpdatedAt,
+        message: null,
+        ...(body.messageId === "m1" ? { turnStatus: "saved" } : {}),
+      });
+    }
+    return origFetch2(url, init);
+  }) as typeof fetch;
+
+  try {
+    await tab2.press("停止");
+    await tab2.press("停止");
+    assert.equal(retryMessageId, "m1", "retry DELETE /lock must pass messageId from pending stop");
+    assert.equal(tab2.text().includes("已停止"), false, "must NOT claim 已停止 after saveReply");
+    assert.equal(tab2.box(), "", "must NOT duplicate prompt into composer");
+    await tab2.reload();
+    assert.ok(tab2.text().includes("一共有 3 个数字。"), "assistant reply is in chat");
+    assert.equal(tab2.box(), "", "composer stays empty after reload");
+  } finally {
+    globalThis.fetch = origFetch2;
+  }
+});
+
+test("R3-2 (slides manual edit draft.saved() before POST /chat): baseChangedAt is captured after draft.saved(), so lost DELETE response + retry restores prompt and attachments", async () => {
+  await openTab("slides", { markdown: "# Cover\n" }, { lang: "zh" });
+  const t0 = "2026-01-01T00:00:00.000Z";
+  const t1 = "2026-01-01T00:05:00.000Z";
+  let currentChangedAt = t0;
+  let restoredText = "";
+  let restoredFiles: { id: string; name: string }[] = [];
+  let latestStop: ReturnType<typeof useTurnStop> | null = null;
+  let startAndReceiveToken!: () => Promise<void>;
+
+  let deleteCalls = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith("/lock") && init?.method === "DELETE") {
+      deleteCalls++;
+      if (deleteCalls === 1) throw new TypeError("Failed to fetch");
+      return Response.json({ stopped: false, versionId: null, changedAt: t1, message: null });
+    }
+    return origFetch(url, init);
+  }) as typeof fetch;
+
+  function Harness() {
+    const [stopping, setStopping] = useState(false);
+    const [messages, setMessages] = useState<{ id: string; role: "user" | "assistant"; content: string; slideIndex: number | null; attachments: { id: string; name: string }[] }[]>([]);
+    const [lock, setLock] = useState<LockView>({ state: "free", versionId: null });
+    const chatAbort = useRef<AbortController | null>(null);
+    const turnStop = useTurnStop({
+      kind: "slides",
+      deckId: "deck-bug3",
+      userId: "u-bug3",
+      canEdit: true,
+      stopping,
+      setStopping,
+      messages,
+      files: { f1: "notes.pdf" },
+      lock,
+      setLock,
+      versionId: null,
+      getChangedAt: () => currentChangedAt,
+      onNewVersion: () => {},
+      setTurnNull: () => {},
+      setTurnErrorNull: () => {},
+      setMessages,
+      restoreText: (text) => { restoredText = text; },
+      restoreAttachments: (files) => { restoredFiles = files; },
+      chatAbort,
+      refresh: () => {},
+    });
+    latestStop = turnStop;
+    startAndReceiveToken = async () => {
+      const entry = turnStop.beginTurn({ message: "把这一页排版做好看", attachments: [{ id: "f1", name: "notes.pdf" }], before: [], preStart: true });
+      currentChangedAt = t1;
+      turnStop.markStarted(entry);
+      turnStop.onTurnToken(entry, "2026-12-31T10:05:00.000Z");
+    };
+    return null;
+  }
+
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(createElement(Harness)); });
+    await act(async () => { await startAndReceiveToken(); });
+    await act(async () => { await latestStop!.stopTurn(); });
+    assert.equal(latestStop!.stopFailed, true);
+    await act(async () => { await latestStop!.stopTurn(); });
+
+    assert.equal(restoredText, "把这一页排版做好看", "prompt must be restored after draft.saved() + lost DELETE response");
+    assert.deepEqual(restoredFiles, [{ id: "f1", name: "notes.pdf" }], "attachment must be restored");
+    assert.equal(latestStop!.stoppedNotice, true, "must show 已停止");
+  } finally {
+    await act(async () => { root.unmount(); });
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("R3-3 (re-sending exact same prompt as an earlier turn): reload after lost DELETE response restores Turn 2 prompt & attachments by messageId", async () => {
+  const tab = await openTab("page", {
+    versionId: "v1",
+    files: { f1: "brief.pdf" },
+    messages: [
+      { id: "m0", role: "user", content: "继续", slideIndex: null, attachments: [] },
+      { id: "a0", role: "assistant", content: "已更新", slideIndex: null, attachments: [] },
+      { id: "m1", role: "user", content: "继续", slideIndex: null, attachments: [{ id: "f1", name: "brief.pdf" }] },
+    ],
+    lock: { state: "mine", elapsedMs: 2000, token: "2026-12-31T10:05:00.000Z", versionId: "v1" },
+  }, { lang: "zh" });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith("/lock") && init?.method === "DELETE") {
+      // Server stopped Turn 2 and deleted m1, then response dropped
+      tab.project.messages = [
+        { id: "m0", role: "user", content: "继续", slideIndex: null, attachments: [] },
+        { id: "a0", role: "assistant", content: "已更新", slideIndex: null, attachments: [] },
+      ];
+      tab.project.lock = { state: "free", versionId: "v1" };
+      throw new TypeError("Failed to fetch");
+    }
+    return origFetch(url, init);
+  }) as typeof fetch;
+
+  try {
+    await tab.press("停止");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  await tab.reload();
+  assert.equal(tab.box(), "继续", "Turn 2 prompt must be restored on reload even when Turn 1 had the same text");
+  assert.ok(tab.text().includes("brief.pdf"), "Turn 2 attachment must be restored on reload");
+});
+
+for (const status of [401, 403] as const) {
+  test(`DELETE /lock returning ${status} shows 未能停止 and keeps prompt & attachments intact`, async () => {
+    const tab = await openTab("page", { versionId: "v1", files: { "f-a.pdf": "a.pdf" } }, { lang: "zh" });
+    await tab.attach("a.pdf");
+    await tab.uploaded();
+    await tab.type("请保留这句话和附件");
+    let sseController!: ReadableStreamDefaultController<Uint8Array>;
+    const enc = new TextEncoder();
+    const sseBody = new ReadableStream<Uint8Array>({ start(c) { sseController = c; } });
+    let deleteCalls = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      if (u.endsWith("/chat") && init?.method === "POST") {
+        sseController.enqueue(enc.encode(`event: turn\ndata: ${JSON.stringify({ messageId: "m-auth", token: "2026-12-31T10:05:00.000Z" })}\n\n`));
+        return new Response(sseBody, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      if (u.endsWith("/lock") && init?.method === "DELETE") {
+        deleteCalls++;
+        if (deleteCalls === 1) return Response.json({ error: status === 401 ? "unauthorized" : "forbidden" }, { status });
+        return Response.json({ stopped: true, versionId: "v1", changedAt: "2026-01-01T00:00:00.000Z", message: null });
+      }
+      return origFetch(url, init);
+    }) as typeof fetch;
+
+    try {
+      await tab.send();
+      await new Promise((r) => setTimeout(r, 20));
+      await tab.press("停止");
+
+      assert.ok(tab.text().includes("未能停止"), `status ${status}: must show 未能停止`);
+      assert.equal(tab.text().includes("已停止"), false, `status ${status}: must NOT claim 已停止`);
+      assert.equal(tab.disabled("停止"), false, `status ${status}: Stop button remains enabled to retry`);
+
+      // Retrying once session/permission is restored recovers the exact prompt and attachment
+      await tab.press("停止");
+      assert.equal(tab.box(), "请保留这句话和附件");
+      assert.ok(tab.text().includes("a.pdf"), "attachment must still be preserved");
+      assert.ok(tab.text().includes("已停止"));
+    } finally {
+      try { sseController.close(); } catch {}
+      globalThis.fetch = origFetch;
+    }
+  });
+}

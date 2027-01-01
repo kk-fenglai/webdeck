@@ -192,7 +192,7 @@ export function PageStudio(props: PageStudioProps) {
             request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
-            if (typeof payload.token === "string") turnStop.onTurnToken(entry, payload.token);
+            if (typeof payload.token === "string") turnStop.onTurnToken(entry, payload.token, typeof payload.messageId === "string" ? payload.messageId : undefined);
           } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
           else if (ev.event === "drawing") setTurn({ step: "drawing", done: payload.done, total: payload.total });
           else if (ev.event === "saving") setTurn({ step: "saving" });

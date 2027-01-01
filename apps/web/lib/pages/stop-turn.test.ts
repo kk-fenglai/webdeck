@@ -446,3 +446,45 @@ test("mutation guards: runPageTurn and slides/run-turn check abort before callin
   assert.equal(slidesRes.status, "aborted");
   assert.equal(slidesSaveCalled, false, "slides runTurn must not call save when aborted right after stream");
 });
+
+test("stopLock with messageId directly reports turnStatus: saved (after saveReply without bumping updatedAt), stopped (after prior stop), and failed (after releaseLock)", async () => {
+  const deck = await makeDeck("slides");
+  const baseUpdatedAt = deck.updatedAt.toISOString();
+
+  // 1. Slides reply-only turn (saveReply): decks.updatedAt is unchanged, yet server directly answers turnStatus === "saved"
+  const token1 = await takeLock(deck.id, u1, { renew: false });
+  assert.ok(token1);
+  const [m1] = await db.insert(deckMessages).values({ deckId: deck.id, userId: u1, role: "user", content: "这页有多少个数字？", attachments: [] }).returning();
+  await new Promise((r) => setTimeout(r, 20));
+  await saveReply({ deckId: deck.id, slideIndex: null, reply: "一共有 3 个数字。", userId: u1, lockToken: token1 });
+
+  const afterReply = await (stopLock as (deckId: string, userId: string, token: Date, o?: Record<string, unknown>) => Promise<Record<string, unknown>>)(
+    deck.id, u1, token1, { messageId: m1.id },
+  );
+  assert.equal(afterReply.status, "already_free");
+  assert.equal(afterReply.changedAt, baseUpdatedAt, "saveReply should not need to bump decks.updatedAt");
+  assert.equal(afterReply.turnStatus, "saved", "server must directly report turnStatus=saved after saveReply");
+
+  // 2. Stopped turn retried after lost response (even if updatedAt changed): server directly answers turnStatus === "stopped"
+  const token2 = await takeLock(deck.id, u1, { renew: false });
+  assert.ok(token2);
+  const [m2] = await db.insert(deckMessages).values({ deckId: deck.id, userId: u1, role: "user", content: "把这页改一下", attachments: [] }).returning();
+  const firstStop = await stopLock(deck.id, u1, token2);
+  assert.equal(firstStop.status, "stopped");
+  const retryStop = await (stopLock as (deckId: string, userId: string, token: Date, o?: Record<string, unknown>) => Promise<Record<string, unknown>>)(
+    deck.id, u1, token2, { messageId: m2.id },
+  );
+  assert.equal(retryStop.status, "already_free");
+  assert.equal(retryStop.turnStatus, "stopped", "server must directly report turnStatus=stopped when user message was deleted");
+
+  // 3. Failed turn (releaseLock without assistant reply): server directly answers turnStatus === "failed"
+  const token3 = await takeLock(deck.id, u1, { renew: false });
+  assert.ok(token3);
+  const [m3] = await db.insert(deckMessages).values({ deckId: deck.id, userId: u1, role: "user", content: "再试一次", attachments: [] }).returning();
+  await releaseLock(deck.id, u1, token3);
+  const afterFail = await (stopLock as (deckId: string, userId: string, token: Date, o?: Record<string, unknown>) => Promise<Record<string, unknown>>)(
+    deck.id, u1, token3, { messageId: m3.id },
+  );
+  assert.equal(afterFail.status, "already_free");
+  assert.equal(afterFail.turnStatus, "failed", "server must directly report turnStatus=failed when user message has no assistant reply");
+});
