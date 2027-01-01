@@ -330,3 +330,165 @@ test("the store key cannot close the wrapper's script", () => {
   const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", storeKey: "</script><script>alert(1)//" });
   assert.equal((out.match(/<\/script>/g) ?? []).length, 2);
 });
+
+/** Runs the wrapper script with a controllable clock, visibility, pageshow, frame load, ping/pong, and reload spy. */
+function lifecycle(opts: { ttlMs?: number; startNow?: number } = {}) {
+  let now = opts.startNow ?? 1_700_000_000_000;
+  let hidden = false;
+  let reloads = 0;
+  let alive = true;
+  const winListeners = new Map<string, ((e?: unknown) => void)[]>();
+  const docListeners = new Map<string, ((e?: unknown) => void)[]>();
+  const frameListeners = new Map<string, ((e?: unknown) => void)[]>();
+  const on = (map: Map<string, ((e?: unknown) => void)[]>) => (type: string, fn: (e?: unknown) => void) => {
+    map.set(type, [...(map.get(type) ?? []), fn]);
+  };
+  const emit = (map: Map<string, ((e?: unknown) => void)[]>, type: string, e?: unknown) => {
+    for (const fn of map.get(type) ?? []) fn(e);
+  };
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const session = new Map<string, string>();
+  const frame = {
+    contentWindow: {
+      postMessage(m: unknown) {
+        const msg = m as { type?: string; id?: number };
+        if (alive && msg?.type === "wd:ping") {
+          emit(winListeners, "message", { source: frame.contentWindow, data: { type: "wd:pong", id: msg.id } });
+        }
+      },
+    },
+    addEventListener: on(frameListeners),
+  };
+  const FakeDate = { now: () => now };
+  const script = lastScript(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", ...(opts.ttlMs !== undefined ? { ttlMs: opts.ttlMs } : {}) }));
+  vm.runInNewContext(script, {
+    document: {
+      get hidden() { return hidden; },
+      getElementById: (id: string) => (id === "wd-frame" ? frame : null),
+      addEventListener: on(docListeners),
+    },
+    addEventListener: on(winListeners),
+    location: { pathname: "/api/decks/d1/preview", search: "?v=v1", reload: () => { reloads++; } },
+    sessionStorage: {
+      getItem: (k: string) => session.get(k) ?? null,
+      setItem: (k: string, v: string) => { session.set(k, v); },
+    },
+    Date: FakeDate,
+    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    JSON, Object, Array, Number, String, isFinite,
+  });
+  return {
+    advance: (ms: number) => { now += ms; },
+    setAlive: (v: boolean) => { alive = v; },
+    hide: () => { hidden = true; emit(docListeners, "visibilitychange"); },
+    show: () => { hidden = false; emit(docListeners, "visibilitychange"); },
+    focus: () => { emit(winListeners, "focus"); },
+    pageshow: (persisted: boolean) => { emit(winListeners, "pageshow", { persisted }); },
+    frameReady: () => { emit(winListeners, "message", { source: frame.contentWindow, data: { type: "wd:ready" } }); },
+    frameLoad: () => { emit(frameListeners, "load"); },
+    flushTimers: () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
+    get reloads() { return reloads; },
+  };
+}
+
+test("returning after hours keeps a still-alive frame untouched (preserving in-page answers) and reloads only when dead", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR });
+  // Initial normal load
+  w.frameReady();
+  w.frameLoad();
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+  // Returning after 2 hours while inner page is still alive (answers wd:ping): must NOT reload
+  w.hide();
+  w.advance(2 * HOUR);
+  w.show();
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+  // Returning after 3 hours when inner frame died / became 404 Not found (no wd:pong): must reload
+  w.setAlive(false);
+  w.hide();
+  w.advance(HOUR);
+  w.show();
+  w.flushTimers();
+  assert.equal(w.reloads, 1);
+});
+
+test("back-forward cache restore (pageshow persisted) keeps an alive frame and reloads a dead one", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR });
+  w.frameReady();
+  w.frameLoad();
+  // Alive on BFCache restore: no reload
+  w.advance(3 * HOUR);
+  w.pageshow(true);
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+  // Dead on BFCache restore: reloads
+  w.setAlive(false);
+  w.pageshow(true);
+  w.flushTimers();
+  assert.equal(w.reloads, 1);
+});
+
+test("slow initial load is not misjudged as dead when switching tabs before load completes", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR });
+  w.setAlive(false);
+  // Slow network: initial frame has not finished loading yet, user switches away and back
+  w.hide();
+  w.advance(2 * HOUR);
+  w.show();
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+  // Finally loads normally and signals wd:ready shortly after load (slow phone)
+  w.frameLoad();
+  w.frameReady();
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+});
+
+test("wrapper reloads when the sandboxed frame loads an expired 404 Not found without signalling wd:ready, and throttles repeated failures", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR });
+  // Normal load: pageDocument signals wd:ready before load completes -> no reload
+  w.frameReady();
+  w.frameLoad();
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+  // Later (e.g. WebKit subframe eviction or restored stale HTML) the frame loads 404 Not found -> no wd:ready -> reloads once
+  w.frameLoad();
+  w.flushTimers();
+  assert.equal(w.reloads, 1);
+  // Throttled: an immediate second failure within 15s does not cause an infinite reload loop
+  w.frameLoad();
+  w.flushTimers();
+  assert.equal(w.reloads, 1);
+  // After the throttle window passes, recovery works again
+  w.advance(20_000);
+  w.frameLoad();
+  w.flushTimers();
+  assert.equal(w.reloads, 2);
+});
+
+test("pageDocument signals wd:ready on execution and answers wd:ping with wd:pong only from parent", () => {
+  const out = doc(`<body><p>hi</p></body>`);
+  const script = /<script>([\s\S]*?)<\/script>/.exec(out)![1];
+  const posted: unknown[] = [];
+  let onMessage: (e: unknown) => void = () => {};
+  const parent = { postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))) };
+  vm.runInNewContext(script, {
+    document: { addEventListener() {} },
+    location: { href: "https://app.test/api/pages/doc/tok" },
+    URL,
+    addEventListener: (t: string, fn: (e: unknown) => void) => { if (t === "message") onMessage = fn; },
+    parent,
+  });
+  assert.ok(posted.some((m) => (m as { type?: string })?.type === "wd:ready"));
+  onMessage({ source: {}, data: { type: "wd:ping", id: 9 } });
+  assert.ok(!posted.some((m) => (m as { type?: string })?.type === "wd:pong"));
+  onMessage({ source: parent, data: { type: "wd:ping", id: 9 } });
+  assert.deepEqual(posted.at(-1), { type: "wd:pong", id: 9 });
+});

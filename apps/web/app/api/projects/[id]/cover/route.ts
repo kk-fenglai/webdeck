@@ -38,8 +38,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     const lang = await getLang();
     if (!deck.currentVersionId) return ownPage(emptyPage(lang), { headers: { "cache-control": CACHE } });
     // The signed document URL outlives the cached wrapper (1 h against 5 min).
-    const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000, undefined, lang);
-    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": CACHE } });
+    const ttlMs = 60 * 60_000;
+    const src = await pageDocUrl(deck.currentVersionId, true, ttlMs, undefined, lang);
+    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src, ttlMs }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": CACHE } });
   }
   const data = deck.kind === "slides" ? await loadDeckData(deck.id) : undefined;
   const { html } = buildDeck(firstSlide(deck.markdown), {

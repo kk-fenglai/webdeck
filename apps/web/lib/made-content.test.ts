@@ -144,4 +144,19 @@ test("a free page's link names its project to the browser's storage, the same af
   }
   assert.ok(plain.includes(`"wd:page:${other.id}"`) && !plain.includes(quiz.id));
   assert.doesNotMatch(plain, /is not sent to us/);
+
+  // Studio preview wraps the free page with auto-recovery (ttl + ping/ready) and still blocks unauthenticated requests
+  const previewRes = await get(preview, `/api/decks/${quiz.id}/preview`, { id: quiz.id });
+  assert.equal(previewRes.status, 200);
+  const previewHtml = await previewRes.text();
+  assert.match(previewHtml, /wd:ping/);
+  assert.match(previewHtml, /wd:ready/);
+  const anonHeaders = new Headers({ host: "localhost:3000", "x-forwarded-proto": "http" });
+  const anonCookies = new ResponseCookies(new Headers());
+  const anonReq = { type: "request", phase: "action", headers: anonHeaders, cookies: anonCookies, mutableCookies: anonCookies, userspaceMutableCookies: anonCookies };
+  await assert.rejects(
+    () => workAsyncStorage.run({ route: `/api/decks/${quiz.id}/preview`, incrementalCache: {} } as never, () =>
+      workUnitAsyncStorage.run(anonReq as never, () => preview.GET(new NextRequest(`http://localhost:3000/api/decks/${quiz.id}/preview`, { headers: anonHeaders }), { params: Promise.resolve({ id: quiz.id }) }))),
+    (err: { digest?: string }) => typeof err?.digest === "string" && err.digest.startsWith("NEXT_REDIRECT;replace;/login;"),
+  );
 });
