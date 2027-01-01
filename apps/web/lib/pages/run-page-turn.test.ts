@@ -458,3 +458,47 @@ test("an answer-only edit stopped before saving its reply returns aborted and sa
   assert.equal(t.replied.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
 });
+
+test("runPageTurn forwards recent conversation history to edit and rewrite", async () => {
+  const seenEdit: unknown[] = [];
+  const seenRewrite: unknown[] = [];
+  const history = [
+    { role: "user" as const, content: "标题是不是有点小" },
+    { role: "assistant" as const, content: "当前标题是 40px，需要我帮你改大吗？" },
+  ];
+  const io: PageTurnIo = {
+    draft: async function* () { throw new Error("unexpected draft"); },
+    edit: async (a) => {
+      seenEdit.push(a.history);
+      return { mode: "rewrite", reply: "", usage: null };
+    },
+    rewrite: async function* (a) {
+      seenRewrite.push(a.history);
+      yield DOC;
+      yield end();
+    },
+    resolveImages: async (r) => ({ html: r.html, generated: 0, uploaded: 0, leftover: 0, over: 0, failed: 0, used: [] }),
+    save: async () => ({ versionId: "v-new", version: 2 }),
+    reply: async () => {},
+    acquire: async () => true,
+    release: async () => {},
+    log: async () => {},
+    cards: async () => [],
+    current: async () => ({ versionId: "v-base", html: DOC }),
+    whyNotStart: async () => null,
+    charge: async () => null,
+    holder: async () => "王小明",
+    clock: fakeClock(),
+  };
+  const outcome = await runPageTurn({
+    deck, userId: "u-1", message: "好", turnId: "m-2",
+    replyContext: { earlier: ["标题是不是有点小"], uiLang: "zh" },
+    history,
+    author: { kind: "company", name: "Acme" },
+    attachments: [], read: { files: 0, read: 0 },
+    signal: new AbortController().signal, onEvent: () => {},
+  }, io);
+  assert.equal(outcome.status, "saved");
+  assert.deepEqual(seenEdit, [history]);
+  assert.deepEqual(seenRewrite, [history]);
+});

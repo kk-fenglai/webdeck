@@ -67,7 +67,7 @@ ${PLAIN_REPLY} Say "the version number" rather than a key. Do not state how many
 
 ${REPLY_LANGUAGE}
 
-When the instruction is only asking a question about the existing content or source files, or when it is unclear whether the person is asking a question or asking for a change, or when the instruction gives no idea at all of what to make or change (only punctuation, a stray character) and no file explains it, write no <lang>, no <data> and no <slide>: output only <reply-lang> and <reply>. Answer the question directly; if it is unclear whether they want a change, answer first and ask one short confirming question without changing any slides. When the instruction both asks a question and asks for a change, make the change as usual and answer the question in <reply>.
+When the instruction is only asking a question about the existing content or source files, or when it is unclear whether the person is asking a question or asking for a change, or when the person declines a change you just offered (for example "不用了", "先不改", "No thanks"), or when the instruction gives no idea at all of what to make or change (only punctuation, a stray character) and no file explains it, write no <lang>, no <data> and no <slide>: output only <reply-lang> and <reply>. Answer the question directly; if it is unclear whether they want a change, answer first and ask one short confirming question without changing any slides. When you just asked whether to make a change in the previous turn and the person gives a short confirmation (for example "好", "改吧", "Yes", "Go ahead"), make that change. When the instruction both asks a question and asks for a change, make the change as usual and answer the question in <reply>.
 
 <lang> names the language you write the headlines and sentences for the reader in. Tables, quotations, names and technical terms in another language do not count, and neither does the language of the instruction. It is never shown to anyone: do not mention it in <reply>. When asked to change one slide, leave <lang> out.
 
@@ -223,6 +223,7 @@ function mockCard(o: ReportStreamOpts) {
 const MOCK_SLIDE_EDIT_VERB = /把|改成|换成|改为|删掉|删除|去掉|加上|添加|增加|修改|改短|改长|改大|改小|重写|重新写|翻译|写一页|写一份|做一页|做一份|制作|生成|\b(?:change|update|edit|replace|remove|delete|add|make|rewrite|translate|shorten|expand|fix|set)\b/i;
 const MOCK_SLIDE_AMBIGUOUS = /是不是|有点|太小|太大|太长|太短|太高|太低|感觉|\b(?:feels?|looks?)\b.*\b(?:long|short|small|big|too)\b|\bis the\b.*\btoo\b/i;
 const MOCK_SLIDE_QUESTION = /[?？]|有多少|几个|几页|几道|是什么|写了什么|有没有|哪些|为什么|怎么|多少|\b(?:how many|what (?:is|are|does)|which|does it|is there|are there|why|where|who)\b/i;
+const MOCK_SLIDE_SHORT_NO = /^(?:不用|不用了|先不改|不改了|算了|不要|不了|没关系|no|no thanks|nope|never mind|leave it|keep it)[!！。.,~～\s]*$/i;
 
 async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   // Cite the first attached spreadsheet, so a matching local sample file verifies like real output.
@@ -234,10 +235,14 @@ async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   const en = o.reply.uiLang === "en" || (!/[\u4e00-\u9fff]/.test(o.instruction) && /[a-z]/i.test(o.instruction));
   const reply = (zh: string, english: string) => `<reply-lang>${en ? "en" : "zh-CN"}</reply-lang>\n<reply>${en ? english : zh}</reply>`;
   const hasDeck = Boolean(o.markdown.trim());
+  const lastAssistant = o.history.at(-1)?.role === "assistant" ? o.history.at(-1)!.content : "";
+  const declinedFollowUp = hasDeck && /[?？]/.test(lastAssistant) && MOCK_SLIDE_SHORT_NO.test(o.instruction.trim());
   const onlyQuestionOrUnclear = hasDeck && !MOCK_SLIDE_EDIT_VERB.test(o.instruction) && (MOCK_SLIDE_AMBIGUOUS.test(o.instruction) || MOCK_SLIDE_QUESTION.test(o.instruction));
   const text = !/[\p{L}\p{N}]/u.test(o.instruction)
     ? reply("想做什么内容？说一句就行，比如「给客户做一份报价」。", "What would you like to make? One sentence is enough, such as “a quotation for a customer”.")
-    : onlyQuestionOrUnclear
+    : declinedFollowUp
+      ? reply("好的，幻灯片保持不变。", "Okay, I left the slides unchanged.")
+      : onlyQuestionOrUnclear
       ? (MOCK_SLIDE_AMBIGUOUS.test(o.instruction)
         ? reply("目前使用的是默认排版，需要我帮你修改这页幻灯片吗？", "It currently uses the default layout. Would you like me to update the slide?")
         : reply("当前幻灯片包含封面和正文内容，没有修改任何页面。", "The deck currently has its existing slides, and no changes were made."))

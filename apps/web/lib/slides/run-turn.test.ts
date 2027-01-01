@@ -382,3 +382,33 @@ test("mock slides stream replies without slides for Chinese/English questions an
     assert.match(out, /<slide>/, `should write slides for: ${instruction}`);
   }
 });
+
+test("mock slides stream handles short follow-ups after a clarifying question (yes edits, no stays answer-only)", async () => {
+  const history = [
+    { role: "user" as const, content: "标题是不是太小了" },
+    { role: "assistant" as const, content: "目前使用的是默认排版，需要我帮你修改这页幻灯片吗？" },
+  ];
+  const base: ReportStreamOpts = {
+    orgId: "o", deckId: "d", userId: "u", theme: "default", lang: "zh-CN", page: true,
+    author: { kind: "company", name: "Acme" }, history, instruction: "",
+    reply: { earlier: ["标题是不是太小了"], uiLang: "zh" }, markdown: "# 封面\n\n---\n\n## 第二页",
+    data: { values: {}, charts: {} }, slideIndex: null, sources: [], knowledge: { cards: [], omitted: 0 },
+    signal: new AbortController().signal,
+  };
+  const collect = async (instruction: string, uiLang: "zh" | "en") => {
+    let out = "";
+    for await (const part of streamReport({ ...base, instruction, reply: { earlier: ["标题是不是太小了"], uiLang } })) {
+      if (typeof part === "string") out += part;
+    }
+    return out;
+  };
+  for (const [instruction, uiLang] of [["好", "zh"], ["改吧", "zh"], ["Yes", "en"]] as const) {
+    const out = await collect(instruction, uiLang);
+    assert.match(out, /<slide>/, `short confirm should write slides: ${instruction}`);
+  }
+  for (const [instruction, uiLang] of [["不用了", "zh"], ["先不改", "zh"], ["No thanks", "en"]] as const) {
+    const out = await collect(instruction, uiLang);
+    assert.doesNotMatch(out, /<slide>/, `short decline should not write slides: ${instruction}`);
+    assert.match(out, /<reply>[\s\S]+<\/reply>/, `short decline should include reply: ${instruction}`);
+  }
+});
