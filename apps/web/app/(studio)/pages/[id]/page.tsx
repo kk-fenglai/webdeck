@@ -1,5 +1,6 @@
 import { openStudio } from "@/lib/editor-url";
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { senderOf } from "@/lib/author";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
 import { moneyOf, receiptsIn, receiptsOfReplies } from "@/lib/charging";
@@ -62,7 +63,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
   const canEdit = can(access.level, "edit", access);
   const current = canEdit ? await currentPageVersion(deck.id) : null;
   const live = canEdit && pub && !pub.revokedAt ? await loadPublication(pub.slug) : null;
-  const outdated = !!live && liveIsOutdated({ kind: "page", title: deck.title, html: current?.html ?? "" }, live);
+  const outdated = !!live && liveIsOutdated({ kind: "page", title: deck.title, html: current?.html ?? "", company: senderOf(m.org) ?? "Allpage" }, live);
 
   return (
     <PageStudio

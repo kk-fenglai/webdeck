@@ -18,3 +18,12 @@ test("changed text, numbers, title or theme each leave the link behind", () => {
   assert.equal(liveIsOutdated({ ...draft, title: "报价" }, live), true);
   assert.equal(liveIsOutdated({ ...draft, theme: "signal" }, live), true);
 });
+
+test("changed company name leaves both slides and free pages behind", () => {
+  const withCompany = html.replace("</head>", '<meta property="og:site_name" content="Old Co"></head>');
+  const liveWithCompany = { ...live, html: withCompany };
+  assert.equal(liveIsOutdated({ ...draft, company: "Old Co" }, liveWithCompany), false);
+  assert.equal(liveIsOutdated({ ...draft, company: "New Co" }, liveWithCompany), true);
+  assert.equal(liveIsOutdated({ kind: "page", title: "Offer", html: "<p>x</p>", company: "Old Co" }, { html: "<p>x</p>", title: "Offer", company: "Old Co" }), false);
+  assert.equal(liveIsOutdated({ kind: "page", title: "Offer", html: "<p>x</p>", company: "New Co" }, { html: "<p>x</p>", title: "Offer", company: "Old Co" }), true);
+});

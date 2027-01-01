@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, ne } from "drizzle-orm";
+import { senderOf } from "@/lib/author";
 import { contentLang, slidesText } from "@/lib/content-lang";
 import { withTransaction } from "@/lib/db";
 import { decks, deckTranslations, deckVersions, publicationLangs, publications, type orgs } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
-import { publicHtml, publishedTitle } from "@/lib/public-html";
+import { publicHtml, publishedCompany, publishedTitle } from "@/lib/public-html";
 import { publishDeck, updateLinkSettings, type DbExecutor, type PublishSettings } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { linkSettings, publishProblem } from "@/lib/slides/sharing";
@@ -47,8 +48,12 @@ export async function publishReportAs(userId: string, org: typeof orgs.$inferSel
     const translations = fresh.kind === "page" ? [] : await tx.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, fresh.id), ne(deckTranslations.lang, contentLang(slidesText(fresh.markdown), fresh.lang))));
     const outdated = outdatedLangs(translations, fresh.markdown, [...now.keys()]);
     if (!live || link.versionId !== pub.versionId) return { pub, outdated, outcome: "new" as const };
-    const retitled = fresh.kind === "page" && publishedTitle({ kind: fresh.kind, html: row.html, slideTitles: row.slideTitles }, fresh.title) !== fresh.title;
-    return { pub, outdated, outcome: retitled || !isDeepStrictEqual(before, now) ? "updated" as const : "same" as const };
+    const companyNow = senderOf(org) ?? "Allpage";
+    const metaChanged = fresh.kind === "page" && (
+      publishedTitle({ kind: fresh.kind, html: row.html, slideTitles: row.slideTitles }, fresh.title) !== fresh.title
+      || publishedCompany({ kind: fresh.kind, html: row.html, slideTitles: row.slideTitles }, companyNow) !== companyNow
+    );
+    return { pub, outdated, outcome: metaChanged || !isDeepStrictEqual(before, now) ? "updated" as const : "same" as const };
   });
 }
 

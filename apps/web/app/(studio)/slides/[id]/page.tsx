@@ -1,5 +1,6 @@
 import { openStudio } from "@/lib/editor-url";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { senderOf } from "@/lib/author";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
 import { moneyOf, receiptsIn, receiptsOfReplies } from "@/lib/charging";
@@ -79,7 +80,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   const [liveVersion] = canEdit && live
     ? await db.select({ markdown: deckVersions.markdown, html: deckVersions.html, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, live.versionId)).limit(1)
     : [];
-  const outdated = !!liveVersion && liveIsOutdated({ kind: "slides", title: deck.title, theme: parseTheme(deck.theme), customerName: deck.customerName, brand: m.org.brand, markdown: deck.markdown, data }, liveVersion);
+  const outdated = !!liveVersion && liveIsOutdated({ kind: "slides", title: deck.title, theme: parseTheme(deck.theme), customerName: deck.customerName, company: senderOf(m.org) ?? "Allpage", brand: m.org.brand, markdown: deck.markdown, data }, liveVersion);
   // a version kept beside the draft can be newer than the one the draft came from
   const current = versions.find((v) => v.id === deck.currentVersionId) ?? versions[0];
 

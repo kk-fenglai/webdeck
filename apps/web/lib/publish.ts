@@ -11,7 +11,7 @@ import { UserError } from "@/lib/errors";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
-import { documentTitle, publicHtml, publishedTitle, shareDescription, themeOf, wasPublished } from "@/lib/public-html";
+import { documentTitle, publicHtml, publishedCompany, publishedTitle, shareDescription, themeOf, wasPublished } from "@/lib/public-html";
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { isTranslationOf } from "@/lib/slides/translations";
 import { markOf, nextVersion, writeDraft, type KeptNote, type ReplacedNote } from "@/lib/slides/draft";
@@ -211,7 +211,8 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
     : undefined;
   if (deck.kind === "page") {
     if (!current) throw new UserError(msg("content.none"));
-    await exec.update(deckVersions).set({ slideTitles: [current.slideTitles[0] ?? deck.title, deck.title] }).where(eq(deckVersions.id, current.id));
+    const company = senderOf(org) ?? "Allpage";
+    await exec.update(deckVersions).set({ slideTitles: [current.slideTitles[0] ?? deck.title, deck.title, company] }).where(eq(deckVersions.id, current.id));
     return { versionId: current.id, version: current.version };
   }
   const data = await loadDeckData(deck.id, exec);
@@ -284,6 +285,11 @@ export async function loadPublication(slug: string) {
     .limit(1);
   if (!row) return null;
   const { slideTitles, ...rest } = row;
-  // deck.title is the draft's: what readers see is `title`
-  return { ...rest, title: publishedTitle({ kind: row.deck.kind, html: row.html, slideTitles }, row.deck.title) ?? senderOf(row.org) ?? "Allpage" };
+  const companyNow = senderOf(row.org) ?? "Allpage";
+  // deck.title is the draft's: what readers see is `title` and `company`
+  return {
+    ...rest,
+    title: publishedTitle({ kind: row.deck.kind, html: row.html, slideTitles }, row.deck.title) ?? companyNow,
+    company: publishedCompany({ kind: row.deck.kind, html: row.html, slideTitles }, companyNow),
+  };
 }

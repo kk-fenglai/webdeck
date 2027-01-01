@@ -6,6 +6,7 @@ import { migrated } from "./db/test-db";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import { eq, sql } from "drizzle-orm";
+import { NextRequest } from "next/server";
 import { isValidElement, type ReactElement } from "react";
 import { verifyPassword } from "./crypto";
 import { db } from "./db";
@@ -24,10 +25,12 @@ for (const kind of KINDS) test(`${kind}: the button above says whether readers h
 });
 
 const pages = {} as Record<Kind, (p: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) => Promise<unknown>>;
+let publicRoute: typeof import("../app/p/[slug]/route");
 before(async () => {
   await migrated();
   pages.slides = (await import("../app/(studio)/slides/[id]/page")).default;
   pages.page = (await import("../app/(studio)/pages/[id]/page")).default;
+  publicRoute = await import("../app/p/[slug]/route");
 });
 
 const html = (text: string) => `<!DOCTYPE html><html lang=en><title>Offer</title><p>${text}</p></html>`;
@@ -203,3 +206,70 @@ test("slides: a customer or a brand colour set since is something readers do not
   await db.update(orgs).set({ brand: { primary: "#aa0000" } });
   assert.equal(await behind("slides"), true);
 });
+
+const previewMeta = (doc: string) => ({
+  siteName: doc.match(/<meta property="og:site_name" content="([^"]*)">/)?.[1],
+  ogDesc: doc.match(/<meta property="og:description" content="([^"]*)">/)?.[1],
+  desc: doc.match(/<meta name="description" content="([^"]*)">/)?.[1],
+  ogTitle: doc.match(/<meta property="og:title" content="([^"]*)">/)?.[1],
+});
+
+async function fetchPublic() {
+  const { slug } = await link();
+  const { value } = await actAs("", () => publicRoute.GET(new NextRequest(`http://localhost:3000/p/${slug}`), { params: Promise.resolve({ slug }) }), { session: "" });
+  assert.equal(value!.status, 200);
+  return value!.text();
+}
+
+for (const kind of KINDS) {
+  test(`${kind}: changing company name marks outdated, Save settings keeps old preview/version, and Publish update updates link preview OG metadata`, async () => {
+    await project(kind, "live");
+    await db.update(orgs).set({ brand: { companyName: "Acme Old" } });
+    // republish once so the live link starts with "Acme Old"
+    const [org] = await db.select().from(orgs);
+    await publishDeck(await read(), org, "lin");
+    assert.equal(await behind(kind), false);
+
+    const before = previewMeta(await fetchPublic());
+    assert.equal(before.siteName, "Acme Old");
+    assert.equal(before.ogTitle, "Offer");
+    assert.ok(before.ogDesc?.includes("Acme Old"), `og:description should contain Acme Old, got ${before.ogDesc}`);
+    assert.ok(before.desc?.includes("Acme Old"), `description should contain Acme Old, got ${before.desc}`);
+
+    // rename company via brand.companyName -> must be marked outdated
+    await db.update(orgs).set({ brand: { companyName: "Acme New" } });
+    assert.equal(await behind(kind), true, "company name change must mark live link outdated");
+
+    // Save settings only must NOT publish the new company name or bump version
+    const { version } = await link();
+    const w = await opened(kind);
+    await w.fill({ requireEmail: "on" });
+    await w.press("Save settings");
+    assert.equal((await link()).requireEmail, true);
+    assert.equal((await link()).version, version, "Save settings must not bump version");
+    assert.equal(await behind(kind), true, "still outdated after Save settings");
+    // clear requireEmail so public fetch isn't gated, then verify preview is still old
+    await db.update(publications).set({ requireEmail: false });
+    const afterSave = previewMeta(await fetchPublic());
+    assert.equal(afterSave.siteName, "Acme Old", "Save settings must not change online link preview");
+
+    // Publish update -> link preview OG/metadata updates and outdated clears
+    const w2 = await opened(kind);
+    await w2.press("Publish update");
+    assert.equal(await behind(kind), false, "up to date after Publish update");
+    const afterUpdate = previewMeta(await fetchPublic());
+    assert.equal(afterUpdate.siteName, "Acme New");
+    assert.ok(afterUpdate.ogDesc?.includes("Acme New"), `og:description should contain Acme New, got ${afterUpdate.ogDesc}`);
+    assert.ok(afterUpdate.desc?.includes("Acme New"), `description should contain Acme New, got ${afterUpdate.desc}`);
+
+    // clearing brand.companyName and changing org.name also marks outdated and updates preview
+    await db.update(orgs).set({ name: "Renamed Corp", brand: {} });
+    assert.equal(await behind(kind), true, "org.name change must mark live link outdated");
+    const w3 = await opened(kind);
+    await w3.press("Publish update");
+    assert.equal(await behind(kind), false);
+    const afterOrgRename = previewMeta(await fetchPublic());
+    assert.equal(afterOrgRename.siteName, "Renamed Corp");
+    assert.ok(afterOrgRename.ogDesc?.includes("Renamed Corp"));
+  });
+}
