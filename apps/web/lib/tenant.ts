@@ -2,6 +2,7 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq, and } from "drizzle-orm";
+import { isSuspended } from "@/lib/account-status";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { members, users } from "@/lib/db/schema";
@@ -16,7 +17,7 @@ export const currentUserSession = cache(async () => {
   const session = await auth();
   if (!session?.user?.id) return null;
   const [u] = await db.select().from(users).where(eq(users.id, session.user.id)).limit(1);
-  if (!u || (u.sessionVersion ?? 0) !== session.sessionVersion) return null;
+  if (!u || isSuspended(u) || (u.sessionVersion ?? 0) !== session.sessionVersion) return null;
   return { user: u, loginId: typeof session.loginId === "string" ? session.loginId : "" };
 });
 

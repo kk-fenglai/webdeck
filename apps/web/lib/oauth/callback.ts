@@ -37,7 +37,7 @@ function nextOf(req: NextRequest): string {
   return safeNext(to && to.pathname + to.search + to.hash);
 }
 
-export type Refused = "down" | "cancelled" | "failed" | "no-email" | "other-way" | "ended" | "taken" | "already";
+export type Refused = "down" | "cancelled" | "failed" | "no-email" | "other-way" | "ended" | "taken" | "already" | "suspended";
 /** Where the reason is read: the account page for someone who was adding a provider there, else the sign-in page. */
 function told({ by, next, purpose }: Round, why: Refused): string {
   if (purpose === "ended" || why === "ended") return loginUrl(ACCOUNT_PAGE, { oauth: "ended", by });

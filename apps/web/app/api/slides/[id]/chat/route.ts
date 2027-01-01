@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { alertAccount } from "@/lib/account-alerts";
+import { isUserSuspended } from "@/lib/account-status";
 import { db } from "@/lib/db";
 import { deckMessages, decks } from "@/lib/db/schema";
 import { logFailure } from "@/lib/errors";
@@ -66,6 +67,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // opened meanwhile that it is being written.
   const lockToken = await takeLock(m.deck.id, m.user.id, { renew: false });
   if (!lockToken) {
+    if (await isUserSuspended(m.user.id)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     return NextResponse.json({ error: busyMessage(await lockHolderName(m.deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
   const release = () => releaseLock(m.deck.id, m.user.id, lockToken).catch((e) => logFailure("release page lock", e, { deck: m.deck.id }));

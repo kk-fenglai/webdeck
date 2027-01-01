@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import { replacePassword, setByAnyone } from "@/lib/account-password";
+import { activeUser } from "@/lib/account-status";
 import { db, withTransaction } from "@/lib/db";
 import { users, verificationTokens } from "@/lib/db/schema";
 import { boundTo } from "@/lib/oauth/accounts";
@@ -10,7 +11,7 @@ import { hashUserPassword } from "@/lib/password";
 
 export type SignInLink = { email: string; token: string };
 
-const unproven = (email: string) => and(eq(users.email, email), setByAnyone);
+const unproven = (email: string) => and(eq(users.email, email), setByAnyone, activeUser);
 /** Whether a sign-in link to this address has to wait for a new password. Never without a way in of its own, and never again once one was set here. */
 export const needsNewPassword = async (email: string) => (await db.select({ id: users.id }).from(users).where(unproven(email)).limit(1)).length > 0;
 /** What saving that password takes off the account with this address. */

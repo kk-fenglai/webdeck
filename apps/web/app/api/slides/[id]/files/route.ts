@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { isUserActiveForShare } from "@/lib/account-status";
+import { withTransaction } from "@/lib/db";
 import { deckSources, knowledgeFiles } from "@/lib/db/schema";
 import { describeReadError } from "@/lib/errors";
 import { currentProject, currentUser } from "@/lib/tenant";
@@ -54,12 +55,17 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     kind = read.kind;
   } catch (e) { status = "failed"; error = describeReadError(e, { stage: "read upload", deck: deck.id }); }
 
-  const [row] = await db.insert(knowledgeFiles).values({
-    orgId: m.org.id, name: f.name, kind, mime: f.mime, size: data.byteLength, storageKey: key,
-    pages: content.pages, pageCount: content.pages.length, sheets: content.sheets,
-    purpose: "report", status, error, uploadedBy: m.user.id, // kind-audit:ok
-  }).returning();
-  await db.insert(deckSources).values({ deckId: deck.id, fileId: row.id }).onConflictDoNothing();
+  const row = await withTransaction(async (tx) => {
+    if (!(await isUserActiveForShare(tx, m.user.id))) return null;
+    const [inserted] = await tx.insert(knowledgeFiles).values({
+      orgId: m.org.id, name: f.name, kind, mime: f.mime, size: data.byteLength, storageKey: key,
+      pages: content.pages, pageCount: content.pages.length, sheets: content.sheets,
+      purpose: "report", status, error, uploadedBy: m.user.id, // kind-audit:ok
+    }).returning();
+    await tx.insert(deckSources).values({ deckId: deck.id, fileId: inserted.id }).onConflictDoNothing();
+    return inserted;
+  });
+  if (!row) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const columns = internalNames(row.sheets);
   const internal: InternalColumns | null = columns.length ? { columns, included: false } : null;
   return NextResponse.json({ fileId: row.id, name: row.name, status: row.status, error: row.error, internal } satisfies Refused);

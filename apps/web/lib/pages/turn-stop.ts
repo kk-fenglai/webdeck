@@ -19,6 +19,15 @@ export function abortLocalTurns(deckId: string, userId: string, token?: Date): v
   }
 }
 
+/** Aborts every turn of `userId` across all decks running in this server process (e.g. when an account is suspended). */
+export function abortUserLocalTurns(userId: string): void {
+  for (const entries of [...registry().values()]) {
+    for (const entry of [...entries]) {
+      if (entry.userId === userId) entry.abort();
+    }
+  }
+}
+
 const DEFAULT_POLL_MS = 1_000;
 
 /**

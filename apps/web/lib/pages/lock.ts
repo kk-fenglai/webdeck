@@ -53,22 +53,33 @@ const getTx = async () => (await import("@/lib/db")).withTransaction;
 
 let lastUntilMs = 0;
 
+/** Allocates a monotonic lock expiry token for a newly taken turn lock. */
+export function nextLockUntil(now?: Date): Date {
+  const base = (now ?? new Date()).getTime() + LOCK_TTL_MS;
+  const untilMs = now ? base : (lastUntilMs = Math.max(base, lastUntilMs + 1));
+  return new Date(untilMs);
+}
+
 /**
- * Takes the lock in one conditional UPDATE and returns its unique `lockedUntil` token (or null if held).
- * With `renew: false` it succeeds only when the lock is free or expired, so one user cannot run two turns at once;
- * with `renew: true` its holder also extends it.
+ * Takes the lock in one transaction that verifies the user is not suspended (`FOR SHARE` on `users`, serializing
+ * against `suspendUser`'s `FOR UPDATE`) and conditionally updates `decks`. Returns its unique `lockedUntil` token
+ * (or null if held or the user is suspended).
  */
 export async function takeLock(deckId: string, userId: string, o: { renew: boolean; now?: Date }): Promise<Date | null> {
-  const db = await getDb();
+  const withTransaction = await getTx();
   const now = o.now ?? new Date();
-  const untilMs = o.now ? now.getTime() + LOCK_TTL_MS : (lastUntilMs = Math.max(now.getTime() + LOCK_TTL_MS, lastUntilMs + 1));
+  const until = nextLockUntil(o.now);
   const free = notHeld(now);
-  const rows = await db
-    .update(decks)
-    .set({ lockedBy: userId, lockedUntil: new Date(untilMs) })
-    .where(and(eq(decks.id, deckId), o.renew ? or(free, eq(decks.lockedBy, userId)) : free))
-    .returning();
-  return rows[0]?.lockedUntil ?? null;
+  return withTransaction(async (tx) => {
+    const [u] = await tx.select({ suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, userId)).for("share");
+    if (!u || u.suspendedAt !== null) return null;
+    const rows = await tx
+      .update(decks)
+      .set({ lockedBy: userId, lockedUntil: until })
+      .where(and(eq(decks.id, deckId), o.renew ? or(free, eq(decks.lockedBy, userId)) : free))
+      .returning();
+    return rows[0]?.lockedUntil ?? null;
+  });
 }
 
 export async function acquireLock(deckId: string, userId: string, o: { renew: boolean; now?: Date }): Promise<boolean> {

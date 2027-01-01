@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { alertAccount } from "@/lib/account-alerts";
+import { isUserSuspended } from "@/lib/account-status";
 import { authorOf } from "@/lib/author";
 import { db } from "@/lib/db";
 import { deckMessages } from "@/lib/db/schema";
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // before its message is stored. From here the lock is released by runPageTurn, or below if storing fails.
   const lockToken = await takeLock(deck.id, m.user.id, { renew: false });
   if (!lockToken) {
+    if (await isUserSuspended(m.user.id)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
   const read = () => Promise.all([

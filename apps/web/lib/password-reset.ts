@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { hashEmailToken } from "@/lib/account";
 import { replacePassword, setByAnyone } from "@/lib/account-password";
+import { activeUser } from "@/lib/account-status";
 import { db, withTransaction } from "@/lib/db";
 import { users, verificationTokens as links } from "@/lib/db/schema";
 import { hashUserPassword } from "@/lib/password";
@@ -21,11 +22,11 @@ function readName(name: string): For | null {
 }
 
 const live = (token: string) => and(eq(links.token, hashEmailToken(token)), gt(links.expires, new Date()));
-const account = ({ email, version }: For) => and(eq(users.email, email), eq(sql`coalesce(${users.sessionVersion}, 0)`, version));
+const account = ({ email, version }: For) => and(eq(users.email, email), eq(sql`coalesce(${users.sessionVersion}, 0)`, version), activeUser);
 
 /** The token of a new link for the account with this address, or null when there is none. Only its hash is stored. */
 export async function newReset(email: string): Promise<string | null> {
-  const [u] = await db.select({ version: users.sessionVersion }).from(users).where(eq(users.email, email)).limit(1);
+  const [u] = await db.select({ version: users.sessionVersion }).from(users).where(and(eq(users.email, email), activeUser)).limit(1);
   if (!u) return null;
   const identifier = nameOf({ email, version: u.version ?? 0 }), token = randomBytes(32).toString("base64url"), now = Date.now();
   await db.delete(links).where(and(eq(links.identifier, identifier), lte(links.expires, new Date(now))));

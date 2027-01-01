@@ -1,6 +1,6 @@
 import { and, count, desc, eq, gte, ilike, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { balances, decks, generations, ledger, users } from "@/lib/db/schema";
+import { balances, decks, generations, ledger, siteAdminLogs, users, type SiteAdminAction } from "@/lib/db/schema";
 import { dayIn } from "@/lib/i18n/core";
 
 export type SiteAdminOverview = {
@@ -17,8 +17,20 @@ export type SiteAdminUserSummary = {
   name: string | null;
   plan: "free" | "paid";
   createdAt: Date;
+  suspendedAt: Date | null;
   balanceMicros: number;
   deckCount: number;
+};
+
+export type SiteAdminLogEntry = {
+  id: number;
+  actorUserId: string;
+  actorEmail: string;
+  action: SiteAdminAction;
+  targetUserId: string;
+  targetEmail: string | null;
+  reason: string;
+  createdAt: Date;
 };
 
 export type SiteAdminUserCharge = {
@@ -31,8 +43,13 @@ export type SiteAdminUserCharge = {
 };
 
 export type SiteAdminUserDetail = {
-  user: SiteAdminUserSummary;
+  user: SiteAdminUserSummary & {
+    suspendedReason: string | null;
+    suspendedBy: string | null;
+    suspendedByEmail: string | null;
+  };
   recentCharges: SiteAdminUserCharge[];
+  logs: SiteAdminLogEntry[];
 };
 
 export type SiteAdminBillingEntry = {
@@ -139,6 +156,7 @@ export async function searchSiteAdminUsers(
       name: users.name,
       plan: users.plan,
       createdAt: users.createdAt,
+      suspendedAt: users.suspendedAt,
       balanceMicros: sql<number>`coalesce(${balances.micros}, 0)::bigint`,
     })
     .from(users)
@@ -166,11 +184,42 @@ export async function searchSiteAdminUsers(
       name: u.name,
       plan: u.plan,
       createdAt: u.createdAt,
+      suspendedAt: u.suspendedAt,
       balanceMicros: Number(u.balanceMicros ?? 0),
       deckCount: countMap.get(u.id) ?? 0,
     })),
     hasMore,
   };
+}
+
+export async function getSiteAdminLogs(options: { limit?: number; targetUserId?: string } = {}): Promise<SiteAdminLogEntry[]> {
+  const capped = Math.max(1, Math.min(200, options.limit ?? 100));
+  const rows = await db
+    .select({
+      id: siteAdminLogs.id,
+      actorUserId: siteAdminLogs.actorUserId,
+      actorEmail: siteAdminLogs.actorEmail,
+      action: siteAdminLogs.action,
+      targetUserId: siteAdminLogs.targetUserId,
+      targetEmail: siteAdminLogs.targetEmail,
+      reason: siteAdminLogs.reason,
+      createdAt: siteAdminLogs.createdAt,
+    })
+    .from(siteAdminLogs)
+    .where(options.targetUserId ? eq(siteAdminLogs.targetUserId, options.targetUserId) : undefined)
+    .orderBy(desc(siteAdminLogs.createdAt), desc(siteAdminLogs.id))
+    .limit(capped);
+
+  return rows.map((r) => ({
+    id: Number(r.id),
+    actorUserId: r.actorUserId,
+    actorEmail: r.actorEmail,
+    action: r.action,
+    targetUserId: r.targetUserId,
+    targetEmail: r.targetEmail,
+    reason: r.reason,
+    createdAt: r.createdAt,
+  }));
 }
 
 export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminUserDetail | null> {
@@ -181,6 +230,9 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
       name: users.name,
       plan: users.plan,
       createdAt: users.createdAt,
+      suspendedAt: users.suspendedAt,
+      suspendedReason: users.suspendedReason,
+      suspendedBy: users.suspendedBy,
       balanceId: balances.id,
       balanceMicros: sql<number>`coalesce(${balances.micros}, 0)::bigint`,
     })
@@ -191,7 +243,7 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
 
   if (!u) return null;
 
-  const [deckCountRows, recentCharges] = await Promise.all([
+  const [deckCountRows, recentCharges, logs, actorRows] = await Promise.all([
     db.select({ count: count() }).from(decks).where(eq(decks.ownerId, userId)),
     u.balanceId !== null
       ? db
@@ -208,6 +260,10 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
           .orderBy(desc(ledger.id))
           .limit(50)
       : Promise.resolve([]),
+    getSiteAdminLogs({ targetUserId: userId, limit: 50 }),
+    u.suspendedBy
+      ? db.select({ email: users.email }).from(users).where(eq(users.id, u.suspendedBy)).limit(1)
+      : Promise.resolve([]),
   ]);
 
   const chargeRefs = recentCharges.map((r) => r.ref).filter((ref): ref is string => Boolean(ref));
@@ -222,6 +278,11 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
     }
   }
 
+  const latestSuspendLog = logs.find((l) => l.action === "suspend");
+  const suspendedByEmail = u.suspendedAt
+    ? (actorRows[0]?.email ?? latestSuspendLog?.actorEmail ?? null)
+    : null;
+
   return {
     user: {
       id: u.id,
@@ -229,6 +290,10 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
       name: u.name,
       plan: u.plan,
       createdAt: u.createdAt,
+      suspendedAt: u.suspendedAt,
+      suspendedReason: u.suspendedReason,
+      suspendedBy: u.suspendedBy,
+      suspendedByEmail,
       balanceMicros: Number(u.balanceMicros ?? 0),
       deckCount: Number(deckCountRows[0]?.count ?? 0),
     },
@@ -240,6 +305,7 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
       refunded: Boolean(r.ref && refundedRefs.has(r.ref)),
       createdAt: r.createdAt,
     })),
+    logs,
   };
 }
 

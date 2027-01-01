@@ -6,7 +6,7 @@ import { withTransaction, type Db, type Tx } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 import { providerOf, type Provider } from "@/lib/oauth/providers";
 
-const { accounts, deckPermissions, generations, orgs, productCards, sessions, users } = schema;
+const { accounts, deckPermissions, generations, orgs, productCards, sessions, siteAdminLogs, users } = schema;
 
 /** In accounts.session_state, which nothing else uses: this link made its account, and the account was never in a space. */
 export const UNUSED = "unused";
@@ -22,13 +22,16 @@ export const LOOSE = (id: string): [PgTable, SQL][] => [
   [productCards, eq(productCards.approvedBy, id)],
   [deckPermissions, and(eq(deckPermissions.principalKind, "user"), eq(deckPermissions.principalId, id))!],
   [orgs, sql`${orgs.settings}->>'personalOf' = ${id}`],
+  [users, eq(users.suspendedBy, id)],
+  [siteAdminLogs, eq(siteAdminLogs.actorUserId, id)],
+  [siteAdminLogs, eq(siteAdminLogs.targetUserId, id)],
 ];
 
 /** The provider that made this account, if nothing was ever done with the account. */
 export async function unusedSince(on: Db | Tx, id: string): Promise<Provider | null> {
   const [made] = await on.select({ provider: accounts.provider }).from(accounts).innerJoin(users, eq(users.id, accounts.userId)).where(and(
     eq(users.id, id), eq(accounts.session_state, UNUSED),
-    isNull(users.passwordHash), isNull(users.pendingEmail), isNull(users.monthlyAlertMicros), eq(users.plan, "free"),
+    isNull(users.passwordHash), isNull(users.pendingEmail), isNull(users.monthlyAlertMicros), isNull(users.suspendedAt), eq(users.plan, "free"),
     ...[...POINTING.map((c): [PgTable, SQL] => [c.table as PgTable, eq(c, id)]), ...LOOSE(id)].map(([table, whose]) => notExists(on.select({ one: sql`1` }).from(table).where(whose))),
   )).limit(1);
   return made ? providerOf(made.provider) : null;

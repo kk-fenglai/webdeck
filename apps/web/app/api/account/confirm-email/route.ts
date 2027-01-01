@@ -6,6 +6,7 @@ import { sendEmail } from "@/lib/email";
 import { mailHtml } from "@/lib/markup";
 import { alreadyTaken, logMail } from "@/lib/errors";
 import { checkEmailChange, hashEmailToken } from "@/lib/account";
+import { activeUser, isSuspended } from "@/lib/account-status";
 import { confirmEmailPage } from "@/lib/confirm-email";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,7 @@ export const dynamic = "force-dynamic";
 async function find(token: string) {
   if (!token) return { state: "invalid" } as const;
   const [u] = await db.select().from(users).where(eq(users.pendingEmailHash, hashEmailToken(token))).limit(1);
+  if (isSuspended(u)) return { state: "invalid" } as const;
   const state = checkEmailChange(u, new Date());
   if (state !== "ok") return { state } as const;
   const email = u.pendingEmail!;
@@ -36,7 +38,7 @@ export async function POST(req: NextRequest) {
   // The hash stays, so that the link can still say it was used. Pressing a button in a mail that somebody else asked for does not
   // make their password this mailbox's: that is for the first sign-in link to settle (lib/first-link.ts).
   const changed = await db.update(users).set({ email, emailVerified: null, pendingEmail: null, pendingEmailExpires: null })
-    .where(and(eq(users.id, u.id), eq(users.pendingEmailHash, hashEmailToken(token)), eq(users.pendingEmail, email))).returning()
+    .where(and(eq(users.id, u.id), eq(users.pendingEmailHash, hashEmailToken(token)), eq(users.pendingEmail, email), activeUser)).returning()
     .catch((e) => { if (alreadyTaken(e, "users_email_unique")) return null; throw e; });
   if (!changed) return confirmEmailPage({ state: "taken" }); // since it was looked up
   if (!changed.length) return confirmEmailPage(await find(token)); // pressed twice at once, or called off meanwhile

@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
 import { eq } from "drizzle-orm";
 import { isEmail, normalizeEmail } from "@/lib/account";
-import { MustWait, signIn, signOut, signsIn, toProvider } from "@/lib/auth";
+import { isSuspended, SUSPENDED_MESSAGE } from "@/lib/account-status";
+import { AccountSuspended, MustWait, signIn, signOut, signsIn, toProvider } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { canMail } from "@/lib/email";
@@ -40,6 +41,16 @@ async function linkNotSent(email: string, redirectTo: string): Promise<string | 
 
 export async function sendLink(_: LoginState, formData: FormData): Promise<LoginState> {
   const email = normalizeEmail(field(formData, "email"));
+  if (isEmail(email)) {
+    try {
+      const [u] = await db.select({ suspendedAt: users.suspendedAt }).from(users).where(eq(users.email, email)).limit(1);
+      // Do not send mail or disclose suspension to an unauthenticated caller.
+      if (isSuspended(u)) redirect("/login?sent=1");
+    } catch (e) {
+      if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e;
+      // Fall through to linkNotSent so database refusal uses its existing error handling.
+    }
+  }
   const error = await linkNotSent(email, safeNext(formData.get("next")));
   if (error) return { error, email };
   redirect("/login?sent=1");
@@ -52,6 +63,7 @@ async function notSignedIn(email: string, password: string): Promise<string | nu
     await signIn("password", { email, password, redirect: false });
     return null;
   } catch (e) {
+    if (e instanceof AccountSuspended) return SUSPENDED_MESSAGE;
     if (e instanceof MustWait) return tooManyTries(await getLang(), e.minutes, canMail() ? "mail" : "wait");
     if (e instanceof AuthError) return WRONG;
     throw e;

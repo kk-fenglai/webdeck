@@ -1,4 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { activeUser } from "@/lib/account-status";
 import { db } from "@/lib/db";
 import { apiTokens, members, orgs, users } from "@/lib/db/schema";
 import { bearerToken, hashToken } from "@/lib/api-tokens";
@@ -18,7 +19,7 @@ export async function membershipForToken(authorization: string | null): Promise<
     .innerJoin(users, eq(users.id, apiTokens.userId))
     .innerJoin(members, and(eq(members.userId, apiTokens.userId), eq(members.orgId, apiTokens.orgId)))
     .innerJoin(orgs, eq(orgs.id, apiTokens.orgId))
-    .where(and(eq(apiTokens.hash, hashToken(token)), isNull(apiTokens.revokedAt))).limit(1);
+    .where(and(eq(apiTokens.hash, hashToken(token)), isNull(apiTokens.revokedAt), activeUser)).limit(1);
   if (!row) return null;
   const now = new Date();
   if (!row.token.lastUsedAt || now.getTime() - row.token.lastUsedAt.getTime() > USED_EVERY_MS) {

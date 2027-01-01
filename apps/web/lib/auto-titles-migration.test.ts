@@ -27,6 +27,7 @@ before(async () => {
   const all = JSON.parse(readFileSync(journal, "utf8")) as { entries: { idx: number }[] };
   writeFileSync(journal, JSON.stringify({ ...all, entries: all.entries.filter((e) => e.idx < 24) }));
   await migrate(db as never, { migrationsFolder: old });
+  await db.execute(sql`alter table "users" add column if not exists "suspended_at" timestamp, add column if not exists "suspended_reason" text, add column if not exists "suspended_by" text`);
   await db.insert(users).values({ id: "a", email: "a@example.com" });
   [org] = await db.insert(orgs).values({ id: "org", name: "Kaiyue", slug: "kaiyue" }).returning();
   await db.insert(members).values({ orgId: "org", userId: "a", role: "admin" });
