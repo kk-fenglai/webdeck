@@ -1,17 +1,37 @@
-import { and, eq, gt, ne, or, isNull, lte } from "drizzle-orm";
-import { decks, users } from "@/lib/db/schema";
+import { and, desc, eq, gt, ne, or, isNull, lte } from "drizzle-orm";
+import { deckMessages, decks, deckSources, knowledgeFiles, users } from "@/lib/db/schema";
 import { msg, type Message } from "@/lib/i18n/errors";
+import { abortLocalTurns } from "./turn-stop";
 
 export const LOCK_TTL_MS = 5 * 60_000;
 
+/** Thrown inside a save transaction when the turn's lock was stopped or replaced before commit. */
+export class TurnAborted extends Error {
+  constructor() { super("turn aborted"); }
+}
+
 export type LockState = "free" | "mine" | { heldBy: string };
+
+export type StoppedMessage = {
+  content: string;
+  attachments: string[];
+  files?: { id: string; name: string }[];
+  slideIndex: number | null;
+};
+
+export type StopLockResult =
+  | { status: "stopped"; versionId: string | null; changedAt: string; message: StoppedMessage | null }
+  | { status: "already_free"; versionId: string | null; changedAt: string }
+  | { status: "forbidden" }
+  | { status: "missing" };
 
 /**
  * What GET /api/pages/[id]/lock answers and the studios show: who edits, for how long already (`elapsedMs`, absent when
- * free), and the page's current version. A duration, not a time: the reader's clock may be off. `changedAt` is when
- * the page was last changed by anyone, for a studio to tell that it shows an older one.
+ * free), and the page's current version. A duration, not a time: the reader's clock may be off. `token` is the ISO
+ * `lockedUntil` of the current turn, returned only when `state === "mine"` so the holder can stop that exact turn.
+ * `changedAt` is when the page was last changed by anyone, for a studio to tell that it shows an older one.
  */
-export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; versionId: string | null; changedAt?: string };
+export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; token?: string; versionId: string | null; changedAt?: string };
 
 export function lockState(row: { lockedBy: string | null; lockedUntil: Date | null }, me: string, now: Date): LockState {
   if (!row.lockedBy || !row.lockedUntil || row.lockedUntil <= now) return "free";
@@ -29,29 +49,102 @@ export const notHeld = (now: Date) => or(isNull(decks.lockedBy), isNull(decks.lo
 
 // db is imported lazily so the pure lockState stays testable without DATABASE_URL.
 const getDb = async () => (await import("@/lib/db")).db;
+const getTx = async () => (await import("@/lib/db")).withTransaction;
+
+let lastUntilMs = 0;
 
 /**
- * Takes the lock in one conditional UPDATE. With `renew: false` it succeeds only when the lock is free or expired, so
- * one user cannot run two turns at once (two tabs, a double submit); with `renew: true` its holder also extends it.
+ * Takes the lock in one conditional UPDATE and returns its unique `lockedUntil` token (or null if held).
+ * With `renew: false` it succeeds only when the lock is free or expired, so one user cannot run two turns at once;
+ * with `renew: true` its holder also extends it.
  */
-export async function acquireLock(deckId: string, userId: string, o: { renew: boolean; now?: Date }): Promise<boolean> {
+export async function takeLock(deckId: string, userId: string, o: { renew: boolean; now?: Date }): Promise<Date | null> {
   const db = await getDb();
   const now = o.now ?? new Date();
+  const untilMs = o.now ? now.getTime() + LOCK_TTL_MS : (lastUntilMs = Math.max(now.getTime() + LOCK_TTL_MS, lastUntilMs + 1));
   const free = notHeld(now);
   const rows = await db
     .update(decks)
-    .set({ lockedBy: userId, lockedUntil: new Date(now.getTime() + LOCK_TTL_MS) })
+    .set({ lockedBy: userId, lockedUntil: new Date(untilMs) })
     .where(and(eq(decks.id, deckId), o.renew ? or(free, eq(decks.lockedBy, userId)) : free))
     .returning();
-  return rows.length > 0;
+  return rows[0]?.lockedUntil ?? null;
 }
 
-export async function releaseLock(deckId: string, userId: string): Promise<void> {
+export async function acquireLock(deckId: string, userId: string, o: { renew: boolean; now?: Date }): Promise<boolean> {
+  return (await takeLock(deckId, userId, o)) !== null;
+}
+
+export async function lockHeld(deckId: string, userId: string, token: Date): Promise<boolean> {
+  const db = await getDb();
+  const [row] = await db
+    .select({ lockedBy: decks.lockedBy, lockedUntil: decks.lockedUntil })
+    .from(decks)
+    .where(eq(decks.id, deckId))
+    .limit(1);
+  return row?.lockedBy === userId && row.lockedUntil?.getTime() === token.getTime();
+}
+
+export async function releaseLock(deckId: string, userId: string, token?: Date): Promise<void> {
   const db = await getDb();
   await db
     .update(decks)
     .set({ lockedBy: null, lockedUntil: null })
-    .where(and(eq(decks.id, deckId), eq(decks.lockedBy, userId)));
+    .where(and(eq(decks.id, deckId), eq(decks.lockedBy, userId), ...(token ? [eq(decks.lockedUntil, token)] : [])));
+}
+
+/**
+ * Stops the specific turn `(userId, token)` in one transaction: locks the deck row (`FOR UPDATE`), verifies
+ * `lockedBy === userId && lockedUntil === token` (even if the 5-minute TTL has passed), clears the lock, and removes
+ * the turn's unanswered user message atomically. A mismatched token (late stop colliding with a newer turn) leaves the
+ * newer turn untouched. Refuses with `forbidden` when another user holds an active lock.
+ */
+export async function stopLock(deckId: string, userId: string, token: Date, o: { now?: Date; startedAfter?: Date } = {}): Promise<StopLockResult> {
+  const withTransaction = await getTx();
+  const now = o.now ?? new Date();
+  const result = await withTransaction(async (tx): Promise<StopLockResult> => {
+    const [fresh] = await tx
+      .select({ lockedBy: decks.lockedBy, lockedUntil: decks.lockedUntil, currentVersionId: decks.currentVersionId, updatedAt: decks.updatedAt })
+      .from(decks)
+      .where(eq(decks.id, deckId))
+      .for("update");
+    if (!fresh) return { status: "missing" };
+
+    if (fresh.lockedBy === userId && fresh.lockedUntil?.getTime() === token.getTime()) {
+      await tx.update(decks).set({ lockedBy: null, lockedUntil: null }).where(eq(decks.id, deckId));
+      const cutoff = o.startedAfter ?? new Date(token.getTime() - LOCK_TTL_MS - 5_000);
+      const [last] = await tx
+        .select({ id: deckMessages.id, role: deckMessages.role, userId: deckMessages.userId, content: deckMessages.content, attachments: deckMessages.attachments, slideIndex: deckMessages.slideIndex, createdAt: deckMessages.createdAt })
+        .from(deckMessages)
+        .where(eq(deckMessages.deckId, deckId))
+        .orderBy(desc(deckMessages.createdAt))
+        .limit(1);
+      let message: StoppedMessage | null = null;
+      if (last && last.role === "user" && last.userId === userId && last.createdAt >= cutoff) {
+        await tx.delete(deckMessages).where(and(eq(deckMessages.id, last.id), eq(deckMessages.deckId, deckId)));
+        let files: { id: string; name: string }[] | undefined;
+        if (last.attachments.length) {
+          const wanted = new Set(last.attachments);
+          const linked = await tx
+            .select({ id: knowledgeFiles.id, name: knowledgeFiles.name })
+            .from(deckSources)
+            .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
+            .where(eq(deckSources.deckId, deckId));
+          const resolved = linked.filter((f) => wanted.has(f.id));
+          if (resolved.length) files = resolved;
+        }
+        message = { content: last.content, attachments: last.attachments, ...(files ? { files } : {}), slideIndex: last.slideIndex };
+      }
+      return { status: "stopped", versionId: fresh.currentVersionId, changedAt: fresh.updatedAt.toISOString(), message };
+    }
+
+    const state = lockState(fresh, userId, now);
+    if (typeof state === "object" && "heldBy" in state) return { status: "forbidden" };
+    return { status: "already_free", versionId: fresh.currentVersionId, changedAt: fresh.updatedAt.toISOString() };
+  });
+
+  if (result.status === "stopped") abortLocalTurns(deckId, userId, token);
+  return result;
 }
 
 /**
@@ -75,7 +168,7 @@ export async function lockView(deck: { id: string; lockedBy: string | null; lock
   const state = lockState(deck, me, now);
   if (state === "free" || !deck.lockedUntil) return { state: "free", versionId: deck.currentVersionId };
   const held = { elapsedMs: heldForMs(deck.lockedUntil, now), versionId: deck.currentVersionId };
-  if (state === "mine") return { state, ...held };
+  if (state === "mine") return { state, ...held, token: deck.lockedUntil.toISOString() };
   const name = await lockHolderName(deck.id);
   return { state: "held", ...(name ? { name } : {}), ...held };
 }

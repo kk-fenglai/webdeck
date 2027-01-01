@@ -16,6 +16,7 @@ import { AskInternal, InternalNotes, useInternalColumns } from "@/components/stu
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import { LeftFiles, useRequest } from "@/components/studio/use-request";
 import { useStudioAddress } from "@/components/studio/use-studio-address";
+import { mergeAttachments, useTurnStop } from "@/components/studio/use-turn-stop";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
@@ -101,14 +102,40 @@ export function PageStudio(props: PageStudioProps) {
     setMessages(props.messages);
   }
 
+  const [stopping, setStopping] = useState(false);
+
   const { lock, setLock, refreshLock } = useLock({
-    deckId: deck.id, initial: props.lock, ownTurn: generating,
+    deckId: deck.id, initial: props.lock, ownTurn: generating || stopping,
     onRead: (next) => {
       if (next.versionId === versionId) return;
       setVersionId(next.versionId);
       router.refresh(); // messages, versions and link status of the new version
     },
   });
+
+  const turnStop = useTurnStop({
+    kind: "page",
+    deckId: deck.id,
+    userId: props.me,
+    canEdit,
+    stopping,
+    setStopping,
+    messages,
+    files,
+    lock,
+    setLock,
+    versionId,
+    getChangedAt: () => lock.changedAt ?? "",
+    onNewVersion: (next) => setVersionId(next),
+    setTurnNull: () => setTurn(null),
+    setTurnErrorNull: () => setTurnError(null),
+    setMessages,
+    restoreText: (text) => request.back(text),
+    restoreAttachments: (restored) => setAttachments((now) => mergeAttachments(now, restored)),
+    chatAbort: abort,
+    refresh: () => router.refresh(),
+  });
+  const { stoppedNotice, stopFailed, stopTurn } = turnStop;
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -121,6 +148,7 @@ export function PageStudio(props: PageStudioProps) {
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), { id: localId, role: "user", content: message, slideIndex: null, attachments: sent }]);
     setTurn({ step: "start" });
     setTurnError(null);
+    const entry = turnStop.beginTurn({ message, attachments: sent, before });
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
     const ctrl = new AbortController();
@@ -136,16 +164,19 @@ export function PageStudio(props: PageStudioProps) {
       });
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
-        setMessages(before);
-        request.back(message);
-        setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
-        // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
         if (gone.length) sources.gone(gone, readMessage(error));
         void refreshLock();
+        if (turnStop.onChatRejected(entry)) return;
+        setMessages(before);
+        request.back(message);
+        setAttachments((now) => mergeAttachments(now, sent));
         return;
       }
-      if (!res.ok || !res.body) throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
+      if (!res.ok || !res.body) {
+        if (turnStop.onChatRejected(entry)) return;
+        throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
+      }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
@@ -161,13 +192,22 @@ export function PageStudio(props: PageStudioProps) {
             request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
+            if (typeof payload.token === "string") turnStop.onTurnToken(entry, payload.token);
           } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
           else if (ev.event === "drawing") setTurn({ step: "drawing", done: payload.done, total: payload.total });
           else if (ev.event === "saving") setTurn({ step: "saving" });
           else if (ev.event === "reply") reply = payload.text;
-          else if (ev.event === "error") { failure = readMessage(payload.message); ctrl.abort(); throw new UserError(failure); }
-          else if (ev.event === "done") {
+          else if (ev.event === "stopped") {
             finished = true;
+            turnStop.onServerStopped(entry);
+          } else if (ev.event === "error") {
+            turnStop.onTurnTerminal();
+            failure = readMessage(payload.message);
+            ctrl.abort();
+            throw new UserError(failure);
+          } else if (ev.event === "done") {
+            finished = true;
+            turnStop.onTurnTerminal();
             setVersionId(payload.versionId);
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status
@@ -176,19 +216,23 @@ export function PageStudio(props: PageStudioProps) {
       }
       if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
+      if (!turnStop.isActive(entry)) return;
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) {
         setTurnError(failure);
         if (failure.code === "balance.low") router.refresh(); // the balance shown is from before
       }
+      // If user clicked Stop before token arrived and POST /chat dropped, probe GET /lock instead of guessing.
+      else if (!ctrl.signal.aborted && turnStop.onChatConnectionLost(entry)) return;
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
-      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId });
+      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, ...(entry.token ? { token: entry.token } : {}), versionId });
       else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
     } finally {
-      setTurn(null);
-      abort.current = null;
+      turnStop.finishTurn(entry);
     }
   }
+
+  const canStop = canEdit && (generating || lock.state === "mine");
 
   // The composer on /home leaves its sentence and files for the first turn.
   const { asking, start } = useFirstTurn({
@@ -203,7 +247,7 @@ export function PageStudio(props: PageStudioProps) {
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
     const message = request.text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这个页面" : "根据这些文件做一个页面") : "");
-    if (!canEdit || generating || heldBy || uploading || !message) return;
+    if (!canEdit || generating || stopping || heldBy || uploading || !message) return;
     void send(message, ready);
     request.setText("");
     sources.sent();
@@ -278,7 +322,7 @@ export function PageStudio(props: PageStudioProps) {
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} turnError={turnError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} stopped={stoppedNotice} stopFailed={stopFailed} turnError={turnError}
         hint={t(canEdit ? "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。" : "这个页面你只能查看。")}
         onRetry={retry} />,
     },
@@ -299,7 +343,7 @@ export function PageStudio(props: PageStudioProps) {
       onDragOver={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
+      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} onStop={canStop ? () => void stopTurn() : undefined} stopping={stopping} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
         selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>

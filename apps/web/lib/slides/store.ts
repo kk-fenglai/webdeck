@@ -19,6 +19,7 @@ import { includesInternal } from "./internal-choice";
 import { validateValues, type SourceFile } from "./sources";
 import type { Rejected } from "./stream";
 import { assembleMarkdown, carryReferencedValues, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
+import { TurnAborted } from "@/lib/pages/lock";
 import { msg } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
@@ -86,6 +87,8 @@ export async function saveTurn(opts: {
   userText: string;
   /** Pays for the turn in the transaction that saves it. */
   pay?: (tx: Tx) => Promise<unknown>;
+  /** When set, verifies the turn still holds this lock token inside FOR UPDATE and clears it atomically on commit. */
+  lockToken?: Date;
 }): Promise<{ versionId: string; markdown: string; data: DeckData; notices: string[] }> {
   const { deck, org, userId, slideIndex } = opts;
   const scope = slideIndex === null ? "deck" : "slide";
@@ -100,6 +103,7 @@ export async function saveTurn(opts: {
     // Lock and re-read the deck: the lock on the page can run out before a turn does, and then others may save.
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new UserError(msg("slides.missing"));
+    if (opts.lockToken && (fresh.lockedBy !== userId || fresh.lockedUntil?.getTime() !== opts.lockToken.getTime())) throw new TurnAborted();
     await opts.pay?.(tx);
     const at = slideIndex === null ? null : slideNow(deck.markdown, fresh.markdown, slideIndex);
     const replaces = slideIndex === null ? fresh.markdown === deck.markdown : at !== null;
@@ -121,6 +125,7 @@ export async function saveTurn(opts: {
       const kept = await keepVersion(fresh, org, markdown, userId, "kept:ai", data, tx);
       const notices = [translate(opts.noticeLang, "AI 写的时候，这份内容在别处改过，所以没有换掉现在的内容。AI 写的存成了第 {n} 版，在「更多 → 版本」里可以查到，也可以换上。", { n: kept.version })];
       await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices });
+      if (opts.lockToken) await tx.update(decks).set({ lockedBy: null, lockedUntil: null }).where(eq(decks.id, deck.id));
       return { versionId: kept.id, markdown: fresh.markdown, data: { values: current, charts: currentCharts }, notices };
     }
     const lang = slideIndex !== null ? fresh.lang : opts.lang ?? contentLang(slidesText(markdown), fresh.lang);
@@ -142,6 +147,7 @@ export async function saveTurn(opts: {
       mismatched: checked.mismatched,
     }, opts.noticeLang), ...wordingNotices(slidesText(slideIndex === null ? markdown : assembleMarkdown("", opts.slides, null)), opts.noticeLang), ...shared];
     await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices: notices.length ? notices : null });
+    if (opts.lockToken) await tx.update(decks).set({ lockedBy: null, lockedUntil: null }).where(eq(decks.id, deck.id));
     return { versionId: version.id, markdown, data, notices };
   });
   if (renamed) showNewName();
@@ -149,8 +155,15 @@ export async function saveTurn(opts: {
 }
 
 /** Stores the AI's answer to a message that asked for no change it could make: the conversation goes on, no version is made. */
-export async function saveReply(opts: { deckId: string; slideIndex: number | null; reply: string }): Promise<void> {
-  await withTransaction((tx) => tx.insert(deckMessages).values({ deckId: opts.deckId, userId: null, role: "assistant", content: opts.reply, slideIndex: opts.slideIndex }));
+export async function saveReply(opts: { deckId: string; slideIndex: number | null; reply: string; userId?: string; lockToken?: Date }): Promise<void> {
+  await withTransaction(async (tx) => {
+    if (opts.lockToken && opts.userId) {
+      const [fresh] = await tx.select({ lockedBy: decks.lockedBy, lockedUntil: decks.lockedUntil }).from(decks).where(eq(decks.id, opts.deckId)).for("update");
+      if (!fresh || fresh.lockedBy !== opts.userId || fresh.lockedUntil?.getTime() !== opts.lockToken.getTime()) throw new TurnAborted();
+      await tx.update(decks).set({ lockedBy: null, lockedUntil: null }).where(eq(decks.id, opts.deckId));
+    }
+    await tx.insert(deckMessages).values({ deckId: opts.deckId, userId: null, role: "assistant", content: opts.reply, slideIndex: opts.slideIndex });
+  });
 }
 
 /**

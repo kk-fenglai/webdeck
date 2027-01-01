@@ -13,8 +13,9 @@ import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { pageAttachments, readOf } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { markFailedTurns } from "@/lib/slides/studio";
-import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
+import { busyMessage, lockHolderName, releaseLock, takeLock } from "@/lib/pages/lock";
 import { runPageTurn } from "@/lib/pages/run-page-turn";
+import { watchTurnStop } from "@/lib/pages/turn-stop";
 import { turnResponse } from "@/lib/pages/turn-stream";
 
 export const dynamic = "force-dynamic";
@@ -56,7 +57,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const uiLang = await getLang();
   // Strict: a turn already running, by anyone and also by this user (another tab, a double submit), keeps this one out
   // before its message is stored. From here the lock is released by runPageTurn, or below if storing fails.
-  if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
+  const lockToken = await takeLock(deck.id, m.user.id, { renew: false });
+  if (!lockToken) {
     return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
   const read = () => Promise.all([
@@ -71,7 +73,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const [stored, sources] = given;
     const gone = unlinkedAttachments(attachments, sources.map((s) => s.id));
     if (gone.length) {
-      await releaseLock(deck.id, m.user.id);
+      await releaseLock(deck.id, m.user.id, lockToken);
       return NextResponse.json({ error: msg("source.gone"), gone } satisfies Refused, { status: 409 });
     }
     // Only a user message that never got a reply may be replaced (and only in this deck).
@@ -79,18 +81,24 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
     [userMessage] = await db.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: message, attachments }).returning();
   } catch (e) {
-    await releaseLock(deck.id, m.user.id).catch(() => {});
+    await releaseLock(deck.id, m.user.id, lockToken).catch(() => {});
     throw e;
   }
 
   const [stored, sources] = given;
   return turnResponse(async (send) => {
-    send({ type: "turn", messageId: userMessage.id });
-    const turn = await runPageTurn({
-      deck, userId: m.user.id, message, turnId: userMessage.id, replyContext: { earlier: stored.filter((s) => s.role === "user").map((s) => s.content), uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: send, lockHeld: true, read: readOf(sources),
-      attachments: pageAttachments(sources),
-    });
-    if (turn.status === "saved") send({ type: "done", notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
-    else if (turn.status === "failed") send({ type: "error", message: turn.message });
+    const watch = watchTurnStop({ deckId: deck.id, userId: m.user.id, token: lockToken });
+    try {
+      send({ type: "turn", messageId: userMessage.id, token: lockToken.toISOString() });
+      const turn = await runPageTurn({
+        deck, userId: m.user.id, message, turnId: userMessage.id, replyContext: { earlier: stored.filter((s) => s.role === "user").map((s) => s.content), uiLang }, author: authorOf(m.org), signal: watch.signal, onEvent: send, lockHeld: true, lockToken, read: readOf(sources),
+        attachments: pageAttachments(sources),
+      });
+      if (turn.status === "saved") send({ type: "done", notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
+      else if (turn.status === "aborted") send({ type: "stopped" });
+      else send({ type: "error", message: turn.message });
+    } finally {
+      watch.dispose();
+    }
   }, (work) => after(work.then(() => alertAccount(m.user.id))));
 }
