@@ -151,6 +151,13 @@ test("a free page's link names its project to the browser's storage, the same af
   const previewHtml = await previewRes.text();
   assert.match(previewHtml, /wd:ping/);
   assert.match(previewHtml, /wd:ready/);
+  assert.doesNotMatch(previewHtml, /,E=0\?/);
+
+  // Static cover thumbnail omits expiry probing (E=0) while keeping load-failure recovery
+  const coverRes = await get(cover as never, `/api/projects/${quiz.id}/cover`, { id: quiz.id });
+  assert.equal(coverRes.status, 200);
+  const coverHtml = await coverRes.text();
+  assert.match(coverHtml, /,E=0\?/);
   const anonHeaders = new Headers({ host: "localhost:3000", "x-forwarded-proto": "http" });
   const anonCookies = new ResponseCookies(new Headers());
   const anonReq = { type: "request", phase: "action", headers: anonHeaders, cookies: anonCookies, mutableCookies: anonCookies, userspaceMutableCookies: anonCookies };
