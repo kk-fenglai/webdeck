@@ -18,6 +18,8 @@ import { getLang } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
+const PREVIEW_DOC_TTL = 60 * 60_000;
+
 /**
  * Preview of the current draft (or one of its translations, `?lang=`) as the reader would see it, without tracking.
  * Slides need view level and render with their numbers; `?download=1` returns the file (download level), with the source
@@ -36,13 +38,13 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     if (!current) return NextResponse.json({ error: "no content" }, { status: 404 });
     const lang = await getLang();
     if (!can(access.level, "edit", access)) {
-      const src = await pageDocUrl(current.versionId, true, 60 * 60_000, undefined, lang);
-      return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
+      const src = await pageDocUrl(current.versionId, true, PREVIEW_DOC_TTL, undefined, lang);
+      return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src, ttlMs: PREVIEW_DOC_TTL }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
     }
-    const src = await editDocUrl(current.versionId, 60 * 60_000, lang);
+    const src = await editDocUrl(current.versionId, PREVIEW_DOC_TTL, lang);
     const words = JSON.stringify({ version: current.versionId, texts: markRuns(current.html).texts, mark: htmlMark(current.html) }).replace(/</g, "\\u003c");
     const head = `<script type="application/json" id="${TEXTS_ID}">${words}</script>`;
-    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src, head }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
+    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src, head, ttlMs: PREVIEW_DOC_TTL }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
   }
 
   const access = await accessFor(m.user.id, m.org.id, deck);
