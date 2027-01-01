@@ -9,6 +9,7 @@ import { approvedCards, cardSheetFiles } from "@/lib/knowledge/load";
 import { contentLang, htmlLang, slidesText } from "@/lib/content-lang";
 import { coverTitle } from "@/lib/first-turn";
 import { followOwnTitle, showNewName } from "@/lib/project-name";
+import { recordEdit } from "@/lib/project-activity";
 import { UserError } from "@/lib/errors";
 import { translate, type Lang } from "@/lib/i18n/core";
 import { keepVersion, replaceDraft, type DbExecutor } from "@/lib/publish";
@@ -151,6 +152,7 @@ export async function saveTurn(opts: {
     return { versionId: version.id, markdown, data, notices };
   });
   if (renamed) showNewName();
+  await recordEdit(userId, deck.id);
   return saved;
 }
 
@@ -173,7 +175,7 @@ export async function saveReply(opts: { deckId: string; slideIndex: number | nul
  * `before` the one that holds what was replaced.
  */
 export async function restoreVersion(deckId: string, org: Org, userId: string, version: number, base: string): Promise<{ markdown: string; data: DeckData; version: number; before: number | null } | null> {
-  return withTransaction(async (tx) => {
+  const restored = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
     const [old] = await tx.select({ markdown: deckVersions.markdown, data: deckVersions.data, html: deckVersions.html }).from(deckVersions)
       .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
@@ -184,4 +186,6 @@ export async function restoreVersion(deckId: string, org: Org, userId: string, v
     const { version: saved, before } = await replaceDraft(fresh, org, userId, "kept:before-restore", { markdown: old.markdown, data, note: `回退到第 ${version} 版`, as: { title, lang: htmlLang(old.html) ?? fresh.lang } }, tx);
     return { markdown: old.markdown, data, version: saved.version, before };
   });
+  if (restored) await recordEdit(userId, deckId);
+  return restored;
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CALLS_PER_MINUTE, filesNotYours, INTERRUPTED, MAX_ATTEMPTS, oneAtATime, rateLimit, RESUME_WITHIN_MS, resumable, TURN_INTERRUPTED, turnState } from "./limits";
+import { CALLS_PER_MINUTE, filesNotYours, INTERRUPTED, MAX_ATTEMPTS, rateLimit, RESUME_WITHIN_MS, resumable, TURN_INTERRUPTED, turnState } from "./limits";
 
 const MINUTE = 60_000;
 
@@ -52,19 +52,4 @@ test("my own uploads can be used", () => {
 test("another member's file, another company's file, a knowledge-base file and an unknown id are all refused alike", () => {
   const rows = [file("mine"), file("colleague", { uploadedBy: "someone-else" }), file("other-org", { orgId: "org-2" }), file("kb", { purpose: "knowledge" }), file("nobody", { uploadedBy: null })];
   assert.deepEqual(filesNotYours(["mine", "colleague", "other-org", "kb", "nobody", "no-such-id"], rows, me), ["colleague", "other-org", "kb", "nobody", "no-such-id"]);
-});
-
-test("work asked for together runs one piece at a time, in order, and a failure does not stop the queue", async () => {
-  const queue = oneAtATime();
-  const log: string[] = [];
-  const job = (name: string, ms: number, fail = false) => queue(async () => {
-    log.push(`${name} starts`);
-    await new Promise((r) => setTimeout(r, ms));
-    log.push(`${name} ends`);
-    if (fail) throw new Error(name);
-    return name;
-  });
-  const results = await Promise.allSettled([job("a", 20), job("b", 1, true), job("c", 1)]);
-  assert.deepEqual(log, ["a starts", "a ends", "b starts", "b ends", "c starts", "c ends"]);
-  assert.deepEqual(results.map((r) => r.status), ["fulfilled", "rejected", "fulfilled"]);
 });

@@ -19,14 +19,14 @@ import type { VersionRow } from "./slides/version-list";
 const SAYS = {
   zh: {
     left: "余额 $7.58", little: "余额只剩 $0.78", free: "写一稿加两次 AI 修改，一共大概 $0.50 到 $1.00", paid: "写一稿加两次 AI 修改，一共大概 $0.40 到 $0.80",
-    change: { slides: "每次让 AI 改都会扣钱。自己改字不花钱。", page: "每次让 AI 改都会扣钱。" }, byHand: "自己改字不花钱。", stops: "不会欠费，余额不够付时扣到 $0 为止。",
+    change: { slides: "每次让 AI 改都会扣钱。自己改字不花钱。", page: "每次让 AI 改都会扣钱。" }, byHand: "自己改字不花钱。", stops: "AI 代写最多把余额扣到 $0。",
     short: "余额不够，Allpage 的 AI 写不了。请到「设置 → 余额」充值，再试一次。你也可以让自己的 AI 写好网页，免费粘贴进来。",
     links: ["设置 → 余额", "免费粘贴进来"], unfinished: "上次没有写完", retry: "未完成，重试", restore: "回退不退钱。", translate: "翻译现在不收费。",
     more: "材料越多、写得越长、配图越多就越贵。", notCharged: "翻译、提取产品卡片、上传文件时读取文字，现在都不收费。", told: "余额低于 $1.00 时，页面上会提醒，也会发一封邮件到 a@example.com。",
   },
   en: {
     left: "Balance $7.58", little: "Only $0.78 left", free: "About $0.50 to $1.00 in all for one draft and two AI changes", paid: "About $0.40 to $0.80 in all for one draft and two AI changes",
-    change: { slides: "Each AI change costs money. Changing words yourself is free.", page: "Each AI change costs money." }, byHand: "Changing words yourself is free.", stops: "You can't go below $0. If the balance runs out, it stops at $0.",
+    change: { slides: "Each AI change costs money. Changing words yourself is free.", page: "Each AI change costs money." }, byHand: "Changing words yourself is free.", stops: "AI writing never takes your balance below $0.",
     short: "Your balance is too low for Allpage's AI to write. Add money under Settings → Balance, then try again. You can also have your own AI write the page and paste it in for free.",
     links: ["Settings → Balance", "paste it in for free"], unfinished: "", retry: "", restore: "Restoring an earlier version does not give money back.", translate: "Translating is free for now.",
     more: "More material, longer text and more pictures cost more.", notCharged: "Translating, making product cards and reading the text of files you upload are free for now.", told: "When less than $1.00 is left, the page tells you and a mail goes to a@example.com.",
@@ -345,6 +345,10 @@ afterEach(() => { for (const name of Object.keys(STRIPE)) delete process.env[nam
 const missing = (e: unknown) => /;404$/.test(String((e as { digest?: string }).digest));
 const FOUR = [[false, false], [false, true], [true, false], [true, true]] as const;
 
+const hasHref = (node: ReactNode, href: string): boolean => isValidElement<{ href?: string; children?: ReactNode }>(node)
+  ? node.props.href === href || Children.toArray(node.props.children).some((c) => hasHref(c, href))
+  : Array.isArray(node) && node.some((c) => hasHref(c, href));
+
 for (const lang of LANGS) for (const [charging, adding] of FOUR) test(`${lang}: charging ${charging ? "on" : "off"}, adding money ${adding ? "on" : "off"}: the balance page, its form, the way to it and the box say what holds then`, async () => {
   const says = SAYS[lang], t = (zh: string, v?: Record<string, string>) => translate(lang, zh, v);
   const { setMonthlyAlert } = await import("../app/(admin)/settings/balance/actions");
@@ -356,8 +360,11 @@ for (const lang of LANGS) for (const [charging, adding] of FOUR) test(`${lang}: 
   switches(charging, adding);
   const exists = charging || adding;
 
-  const settings = shown((await actAs("a", () => Settings({ searchParams: Promise.resolve({}) }), { cookies: { lang } })).value).join("");
+  const settingsTree = (await actAs("a", () => Settings({ searchParams: Promise.resolve({}) }), { cookies: { lang } })).value;
+  const settings = shown(settingsTree).join("");
+  assert.equal(hasHref(settingsTree, "/settings/balance"), exists, "the balance card link on settings");
   assert.equal(settings.includes(t("还剩 {amount}。看每一笔花费和充值。", { amount: "$7.58" })), exists, "the way to it");
+  assert.equal(settings.includes(t("还剩 {amount}。看每一笔花费和充值。", { amount: "$0.00" })), false, "never a zero-balance card");
   const home = await homeTab(lang);
   assert.equal(home.text().includes(`${says.left} · ${says.free}`), charging, "beside the box");
   if (!charging) assert.doesNotMatch(home.text(), MONEY);
@@ -370,6 +377,10 @@ for (const lang of LANGS) for (const [charging, adding] of FOUR) test(`${lang}: 
   }
   const text = await balancePage(lang), has = (s: string) => text.includes(s);
   assert.ok(has("$7.58"));
+  assert.equal(has(t("让 Allpage 的 AI 代写时，从这里扣钱。用你自己的 AI 写是免费的。")), charging, "paid-from-here header only while charging");
+  assert.equal(has(t("现在不收费，以后开启收费时从这里扣。")), !charging, "free-for-now header while only adding money");
+  assert.equal(has(t("本月花费超过这个数时，也发邮件提醒我（美元，留空就不提醒）")), charging, "also-mail label only after low-balance note");
+  assert.equal(has(t("本月花费超过这个数时，发邮件提醒我（美元，留空就不提醒）")), !charging, "plain mail label without low-balance note");
   assert.deepEqual([has(says.free), has(says.more), has(says.restore), has(says.notCharged)], Array(4).fill(charging), "what one costs, while it costs something");
   assert.equal(has(says.told), charging, "the reminders come only while something is charged");
   assert.deepEqual(["$10", "$20", "$50"].map(has), Array(3).fill(adding), "the amounts to add");
@@ -400,6 +411,8 @@ for (const lang of LANGS) for (const adding of [true, false]) test(`${lang}: bel
   const text = await balancePage(lang);
   assert.ok(text.includes("−$3.00") && text.includes(why), text);
   assert.ok(!text.includes(says.stops));
+  assert.ok(!text.includes(says.told), "below zero sends no low-balance mail");
+  assert.ok(text.includes(translate(lang, "本月花费超过这个数时，发邮件提醒我（美元，留空就不提醒）")), "no 'also' without low-balance note");
   switches(false, true);
   const quiet = await balancePage(lang);
   assert.ok(quiet.includes("−$3.00") && quiet.includes(why), "also while nothing is charged");

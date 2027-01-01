@@ -5,6 +5,7 @@ import { decks, publications } from "./db/schema";
 import { closedReason } from "./gate";
 import type { DeckKind } from "./kinds";
 import { accessFor } from "./slides/permissions";
+import { recordOpen } from "./project-activity";
 import { currentProject } from "./tenant";
 
 /** No default link exists today. Never guess which audience to send a reader to. */
@@ -23,7 +24,10 @@ export async function openStudio(id: string, kind: DeckKind) {
   const m = await currentProject(id);
   if (m?.deck.kind === kind) {
     const access = await accessFor(m.user.id, m.org.id, m.deck);
-    if (access.level) return { m, access: { ...access, level: access.level } };
+    if (access.level) {
+      await recordOpen(m.user.id, m.deck.id);
+      return { m, access: { ...access, level: access.level } };
+    }
   }
   const path = await publicPath(id, kind);
   if (!path) notFound();

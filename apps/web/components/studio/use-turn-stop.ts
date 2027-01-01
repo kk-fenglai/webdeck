@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { StudioMessage } from "@/components/slides-studio";
 import type { Attachment } from "@/components/studio/sources";
-import type { LockView, StoppedMessage } from "@/lib/pages/lock";
+import type { LockView, StoppedMessage, TurnStatus } from "@/lib/pages/lock";
 
 export const DEFAULT_STOP_TIMEOUT_MS = 10_000;
 let stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS;
@@ -16,8 +16,10 @@ export type PendingStop = {
   text: string;
   files: { id: string; name: string }[];
   token: string;
+  messageId: string | null;
   baseVersionId: string | null;
   baseChangedAt: string;
+  baseUserCount?: number;
 };
 
 export type ActiveStopTurn = {
@@ -26,6 +28,7 @@ export type ActiveStopTurn = {
   attachments: { id: string; name: string }[];
   before: StudioMessage[];
   token: string | null;
+  messageId: string | null;
   baseVersionId: string | null;
   baseChangedAt: string;
   preStart: boolean;
@@ -63,8 +66,10 @@ function readPendingStop(userId: string, deckId: string): PendingStop | null {
       text: v.text,
       files,
       token: v.token,
+      messageId: typeof v.messageId === "string" && v.messageId ? v.messageId : null,
       baseVersionId: typeof v.baseVersionId === "string" ? v.baseVersionId : null,
       baseChangedAt: typeof v.baseChangedAt === "string" ? v.baseChangedAt : "",
+      ...(typeof v.baseUserCount === "number" ? { baseUserCount: v.baseUserCount } : {}),
     };
   } catch {
     return null;
@@ -198,16 +203,32 @@ export function useTurnStop(opts: {
     // Server still holds this exact turn's lock: keep pending so the user can retry Stop.
     if (lock.state === "mine" && lock.token === pending.token) return;
 
-    // Server produced a new version: discard stash without touching the composer.
+    // When we know this turn's exact server messageId, check it directly:
+    // stopLock deletes the user message, while saved (including reply-only) and failed turns keep it —
+    // even if a colleague saved a newer version / updatedAt before this reload.
+    if (pending.messageId) {
+      if (messages.some((m) => m.id === pending.messageId)) {
+        writePendingStop(userId, deckId, null);
+        return;
+      }
+      latest.current.restoreText(pending.text);
+      latest.current.restoreAttachments(pending.files);
+      writePendingStop(userId, deckId, null);
+      return;
+    }
+
+    // Fallback for stashes without messageId: discard if a newer version / updatedAt or user message appeared.
     if (versionChanged(kind, { versionId, changedAt: getChangedAt() }, { versionId: pending.baseVersionId, changedAt: pending.baseChangedAt })) {
       writePendingStop(userId, deckId, null);
       return;
     }
 
-    // Server still has this user message (e.g. failed turn or answered without version change): discard stash to avoid duplication.
-    const hasMessageOnServer = messages.some(
-      (m, idx) => m.role === "user" && m.content === pending.text && (idx === messages.length - 1 || messages[idx + 1]?.role === "assistant"),
-    );
+    // Fallback for stashes without messageId: compare user message count / text.
+    const hasMessageOnServer = pending.baseUserCount !== undefined
+      ? messages.filter((m) => m.role === "user").length > pending.baseUserCount
+      : messages.some(
+          (m, idx) => m.role === "user" && m.content === pending.text && (idx === messages.length - 1 || messages[idx + 1]?.role === "assistant"),
+        );
     if (hasMessageOnServer) {
       writePendingStop(userId, deckId, null);
       return;
@@ -219,7 +240,7 @@ export function useTurnStop(opts: {
   }, []);
 
   // If lock polling discovers our lock became free (e.g. SSE & DELETE response both dropped after server stopped),
-  // immediately recover or discard the stashed prompt & attachments instead of waiting for a page reload.
+  // ask the server directly when messageId is known so reply-only turns are never mistaken for stopped.
   const prevLockState = useRef(opts.lock.state);
   useEffect(() => {
     const prev = prevLockState.current;
@@ -228,18 +249,38 @@ export function useTurnStop(opts: {
     const { userId, deckId, kind, versionId, getChangedAt } = latest.current;
     const pending = readPendingStop(userId, deckId);
     if (!pending) return;
-    const nextVersionId = opts.lock.versionId ?? versionId;
-    const nextChangedAt = opts.lock.changedAt ?? getChangedAt();
-    if (versionChanged(kind, { versionId: nextVersionId, changedAt: nextChangedAt }, { versionId: pending.baseVersionId, changedAt: pending.baseChangedAt })) {
+
+    const applyPollVerdict = (next: { versionId?: string | null; changedAt?: string; turnStatus?: TurnStatus }) => {
+      if (activeTurn.current) return;
+      const base = { versionId: pending.baseVersionId, changedAt: pending.baseChangedAt };
+      const changed = versionChanged(kind, { versionId: next.versionId ?? versionId, changedAt: next.changedAt ?? getChangedAt() }, base);
+      if (next.turnStatus === "saved" || next.turnStatus === "failed" || (next.turnStatus === undefined && changed)) {
+        writePendingStop(userId, deckId, null);
+        if (next.turnStatus === "saved" && changed) latest.current.onNewVersion(next.versionId ?? null);
+        latest.current.refresh();
+        return;
+      }
+      setStopFailed(false);
+      latest.current.setTurnErrorNull();
+      latest.current.restoreText(pending.text);
+      latest.current.restoreAttachments(pending.files);
+      setStoppedNotice(true);
       writePendingStop(userId, deckId, null);
-      return;
+    };
+
+    if (pending.messageId && opts.lock.turnStatus === undefined) {
+      let cancelled = false;
+      void fetch(`/api/pages/${deckId}/lock?messageId=${encodeURIComponent(pending.messageId)}`, { cache: "no-store" })
+        .then((res) => (res.ok ? (res.json().catch(() => null) as Promise<LockView | null>) : null))
+        .then((view) => {
+          if (cancelled || !view) return;
+          applyPollVerdict(view);
+        })
+        .catch(() => {});
+      return () => { cancelled = true; };
     }
-    setStopFailed(false);
-    latest.current.setTurnErrorNull();
-    latest.current.restoreText(pending.text);
-    latest.current.restoreAttachments(pending.files);
-    setStoppedNotice(true);
-    writePendingStop(userId, deckId, null);
+
+    applyPollVerdict(opts.lock);
   }, [opts.lock, opts.stopping]);
 
   useEffect(() => () => {
@@ -250,26 +291,33 @@ export function useTurnStop(opts: {
   }, []);
 
   function buildPendingStop(token: string, active: ActiveStopTurn | null): PendingStop | null {
-    const { userId, deckId, messages, files, versionId, getChangedAt } = latest.current;
+    const { userId, deckId, messages, files, lock, versionId, getChangedAt } = latest.current;
     if (active) {
       return {
         text: active.message,
         files: active.attachments,
         token,
+        messageId: active.messageId,
         baseVersionId: active.baseVersionId,
         baseChangedAt: active.baseChangedAt,
+        baseUserCount: active.before.filter((m) => m.role === "user").length,
       };
     }
     const existing = readPendingStop(userId, deckId);
-    if (existing?.token === token) return existing;
+    if (existing?.token === token) {
+      if (!existing.messageId && lock.state === "mine" && lock.messageId) return { ...existing, messageId: lock.messageId };
+      return existing;
+    }
     const last = messages.at(-1);
     if (last?.role === "user") {
       return {
         text: last.content,
         files: last.attachments.map((a) => ({ id: a.id, name: a.name || files[a.id] || "" })).filter((a) => a.name),
         token,
+        messageId: (lock.state === "mine" && lock.messageId) || (last.id && !last.id.startsWith("local-") ? last.id : null),
         baseVersionId: versionId,
         baseChangedAt: getChangedAt(),
+        baseUserCount: Math.max(0, messages.filter((m) => m.role === "user").length - 1),
       };
     }
     return existing;
@@ -288,6 +336,7 @@ export function useTurnStop(opts: {
     const { userId, deckId, kind, versionId, getChangedAt, files } = latest.current;
     const pending = buildPendingStop(token, active);
     if (pending) writePendingStop(userId, deckId, pending);
+    const messageId = active?.messageId ?? pending?.messageId ?? null;
 
     try {
       const res = await fetchWithTimeout(
@@ -295,7 +344,7 @@ export function useTurnStop(opts: {
         {
           method: "DELETE",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ token }),
+          body: JSON.stringify({ token, ...(messageId ? { messageId } : {}) }),
         },
         ctrl,
         stopTimeoutMs,
@@ -311,6 +360,7 @@ export function useTurnStop(opts: {
         versionId?: string | null;
         changedAt?: string;
         message?: StoppedMessage | null;
+        turnStatus?: TurnStatus;
       } | null;
       if (stopSeq.current !== myStopSeq) return;
       if (!data) {
@@ -326,6 +376,9 @@ export function useTurnStop(opts: {
           : { versionId, changedAt: getChangedAt() };
 
       latest.current.setLock({ state: "free", versionId: data.versionId ?? versionId });
+
+      const changed = versionChanged(kind, data, base);
+      const alreadyKeptOnServer = data.turnStatus === "saved" || data.turnStatus === "failed" || (data.turnStatus === undefined && changed);
 
       if (data.stopped) {
         writePendingStop(userId, deckId, null);
@@ -343,7 +396,7 @@ export function useTurnStop(opts: {
           }
           setStoppedNotice(true);
         }
-      } else if (versionChanged(kind, data, base)) {
+      } else if (alreadyKeptOnServer) {
         writePendingStop(userId, deckId, null);
         if (active) {
           active.stopped = true;
@@ -351,10 +404,11 @@ export function useTurnStop(opts: {
           clearActiveTurn(active);
         }
         setStoppedNotice(false);
-        latest.current.onNewVersion(data.versionId ?? null);
+        setStopFailed(false);
+        if (changed) latest.current.onNewVersion(data.versionId ?? null);
         latest.current.refresh();
       } else if (!active?.restored) {
-        // Server lock is already free and no new version was saved (e.g. a previous DELETE succeeded but its response was lost).
+        // Server confirmed turnStatus === "stopped" (or lock is already free with unchanged version after a lost DELETE response).
         writePendingStop(userId, deckId, null);
         if (active) {
           latest.current.chatAbort.current?.abort();
@@ -411,6 +465,7 @@ export function useTurnStop(opts: {
       }
       if (view.state === "mine" && view.token) {
         entry.token = view.token;
+        if (view.messageId) entry.messageId = view.messageId;
         await sendDeleteWithToken(view.token, entry);
         return;
       }
@@ -500,7 +555,10 @@ export function useTurnStop(opts: {
         return;
       }
       if (view.state === "mine" && view.token) {
-        if (active) active.token = view.token;
+        if (active) {
+          active.token = view.token;
+          if (view.messageId) active.messageId = view.messageId;
+        }
         await sendDeleteWithToken(view.token, active);
         return;
       }
@@ -561,6 +619,7 @@ export function useTurnStop(opts: {
       attachments: init.attachments,
       before: init.before,
       token: null,
+      messageId: null,
       baseVersionId: latest.current.versionId,
       baseChangedAt: latest.current.getChangedAt(),
       preStart: Boolean(init.preStart),
@@ -576,10 +635,14 @@ export function useTurnStop(opts: {
 
   function markStarted(entry: ActiveStopTurn) {
     entry.preStart = false;
+    // Capture version/changedAt after any pre-turn draft.saved() flush so manual edits aren't mistaken for an AI save.
+    entry.baseVersionId = latest.current.versionId;
+    entry.baseChangedAt = latest.current.getChangedAt();
   }
 
-  function onTurnToken(entry: ActiveStopTurn, token: string) {
+  function onTurnToken(entry: ActiveStopTurn, token: string, messageId?: string) {
     entry.token = token;
+    if (messageId) entry.messageId = messageId;
     if (entry.stopRequested && !entry.deleteStarted && !entry.stopped && activeTurn.current?.seq === entry.seq) {
       void sendDeleteWithToken(token, entry);
     }
