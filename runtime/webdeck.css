@@ -294,7 +294,7 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   /* where a theme centres, a box is as wide as its longest line of code, and then it does not scroll */
   body.wd-web .slide > :is(pre, :has(pre)) { max-width: 100% !important; }
   body.wd-web .slide table { display: block; overflow-x: auto; }
-  body.wd-web .slide .wd-wide, body.wd-web .slide td .wd-v, body.wd-web .wd-nb { white-space: nowrap; }
+  body.wd-web .slide .wd-wide, body.wd-web .slide table:not(.wd-stack) td .wd-v, body.wd-web .wd-nb { white-space: nowrap; }
   body.wd-web .slide th, body.wd-web .slide td { padding: 8px 6px; }
   body.wd-web .slide table.wd-stack { display: block; overflow-x: visible; border: 0; background: none; }
   body.wd-web .slide table.wd-stack thead,
@@ -327,6 +327,9 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
     color: var(--wd-web-muted); font-size: 0.85em; font-weight: 500;
   }
   body.wd-web .slide table.wd-stack td > .wd-val { flex: 1 1 auto; min-width: 0; text-align: end; }
+  body.wd-web .slide table.wd-stack td:first-child,
+  body.wd-web .slide table.wd-stack td > .wd-val { overflow-wrap: anywhere; }
+  body.wd-web .slide table.wd-stack td a { max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
   body.wd-web .slide pre { padding: 14px 16px; border-radius: 10px; white-space: pre; }
   body.wd-web .slide img { border-radius: 8px; }
   /* the wide drawing squeezed to phone width has unreadable labels: without a phone drawing, keep it wide and let it scroll sideways */
