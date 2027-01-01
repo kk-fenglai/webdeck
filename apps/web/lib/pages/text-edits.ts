@@ -81,10 +81,10 @@ export class TextEdits {
     if (!hasWords(text)) return false;
     if (back === undefined) return true;
     if (text === back) {
-      const removed = this.unsaved.filter((u) => !u.gone && u.version === this.base && u.run === run && u.was === back);
-      if (removed.length) {
-        this.unsaved = this.unsaved.filter((u) => !removed.includes(u));
-        for (const u of removed) this.io.resolved?.(u);
+      const removed = draftId !== undefined ? this.unsaved.find((u) => u.id === draftId) : this.draftEntry(run);
+      if (removed) {
+        this.unsaved = this.unsaved.filter((u) => u.id !== removed.id);
+        this.io.resolved?.(removed);
         this.io.changed();
       }
       return true;
@@ -106,7 +106,7 @@ export class TextEdits {
       this.io.changed();
       return false;
     }
-    this.unsaved = this.unsaved.filter((u) => u !== entry);
+    this.unsaved = this.unsaved.filter((u) => u.id !== entry.id);
     return this.change(entry.run, entry.siblings, entry.text, entry.id);
   }
 
@@ -128,10 +128,14 @@ export class TextEdits {
     }
   }
 
-  /** A save of ours made `to`, with the HTML of `mark`, out of `from`: every run is where it was. */
-  private moveOn(from: string, to: string, mark: string) {
+  /** A save of ours made `to`, with the HTML of `mark`, out of `from`: every run whose text did not change stays retryable; runs whose text changed become `gone`. */
+  private moveOn(from: string, to: string, mark: string, checkKept = true) {
     for (const u of [...this.going, ...this.unsaved]) {
-      if (u.version !== from) continue;
+      if (u.gone || u.version !== from) continue;
+      if (checkKept && this.kept[u.run] !== u.was) {
+        u.gone = true;
+        continue;
+      }
       u.version = to;
       u.before = mark;
     }
@@ -142,20 +146,31 @@ export class TextEdits {
   }
 
   drop(entry: Unsaved) {
-    this.unsaved = this.unsaved.filter((u) => u !== entry);
+    this.unsaved = this.unsaved.filter((u) => u.id !== entry.id);
     this.io.resolved?.(entry);
     this.io.changed();
   }
 
   /** All the server does not have as far as is known here: refused words, and of each run on its way or in the `box` what was typed last. */
   left(box?: { run: number; siblings: number[]; typed: string; draftId?: string }): Unsaved[] {
-    const last = new Map<string, Unsaved>(), key = (u: { version: string | null; run: number }) => `${u.run} ${u.version}`;
-    const add = (u: Unsaved) => { last.delete(key(u)); last.set(key(u), u); };
-    this.going.forEach(add);
+    const going = new Map<string, Unsaved>(), goingIds = new Set<string>();
+    const spotKey = (u: { version: string | null; run: number }) => `${u.run} ${u.version}`;
+    for (const u of this.going) {
+      goingIds.add(u.id);
+      going.delete(spotKey(u));
+      going.set(spotKey(u), u);
+    }
     const text = box ? collapsed(box.typed) : "";
-    if (box && hasWords(text) && text !== this.texts[box.run]) add(this.entry(box.run, box.siblings, last.get(key({ version: this.base, run: box.run }))?.was ?? this.texts[box.run], text, msg("text.left"), box.draftId));
-    const kept = this.unsaved.filter((u) => u.gone || !last.has(key(u)));
-    return [...kept, ...[...last.values()].filter((u) => u.text !== u.was)];
+    const boxText = box && hasWords(text) && text !== this.texts[box.run] ? text : null;
+    const boxId = box ? (box.draftId ?? this.draftEntry(box.run)?.id ?? newDraftId()) : null;
+    if (box && boxText !== null) {
+      const k = spotKey({ version: this.base, run: box.run });
+      const prevGoing = going.get(k);
+      going.delete(k);
+      going.set(k, this.entry(box.run, box.siblings, prevGoing?.was ?? this.texts[box.run], boxText, msg("text.left"), boxId!));
+    }
+    const kept = this.unsaved.filter((u) => u.id !== boxId && !goingIds.has(u.id));
+    return [...kept, ...[...going.values()].filter((u) => u.text !== u.was)];
   }
 
   /** Words left behind here earlier. What the page has by now is not brought up again. */
@@ -238,18 +253,17 @@ export class TextEdits {
         if (answer.versionId !== base) this.past.add(base);
         this.base = answer.versionId;
       }
-      // clear any unsaved draft for this same spot, plus at most one `gone` notice whose exact text was just pasted and saved
-      const pasted = this.unsaved.find((u) => u.gone && u.text === text);
-      const cleared = this.unsaved.filter((u) => u === pasted || (!u.gone && u.version === base && u.run === run));
-      this.unsaved = this.unsaved.filter((u) => !cleared.includes(u));
+      // clear only the entry that was saved, plus at most one `gone` notice whose exact text was just pasted and saved
+      const pasted = this.unsaved.find((u) => u.id !== entry.id && u.gone && u.text === text);
+      this.unsaved = this.unsaved.filter((u) => u.id !== entry.id && u !== pasted);
       this.io.resolved?.(entry);
-      for (const u of cleared) if (u.id !== entry.id) this.io.resolved?.(u);
-      this.moveOn(base, answer.versionId, answer.mark);
+      if (pasted) this.io.resolved?.(pasted);
+      this.moveOn(base, answer.versionId, answer.mark, here);
       this.saved = true;
       this.io.stored(answer.versionId, !this.waiting);
     } else {
       this.steps = this.steps.filter((s) => s.run !== run);
-      this.unsaved = [...this.unsaved.filter((u) => u.version !== entry.version || u.run !== run || u.was !== was), Object.assign(entry, { why: answer.error })];
+      this.unsaved = [...this.unsaved.filter((u) => u.id !== entry.id), Object.assign(entry, { why: answer.error })];
       if (here && this.texts[run] === text) this.show(run, siblings, was);
       if (!here) this.meet();
       this.io.refused(answer.error);

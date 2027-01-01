@@ -14,8 +14,8 @@ import { sendsOnEnter } from "@/lib/ui/enter-key";
 import { dropUnsentEntry, keepUnsentEntry, readUnsentEntries, readUnsentWord } from "@/lib/unsent";
 
 type Words = Spot & { run: number };
-/** `room`: how large the preview is. */
-type Box = Words & { id: number; draftId: string; fromDraft: boolean; text: string; room: { width: number; height: number } };
+/** `room`: how large the preview is. `typingId`: separate storage id while editing an existing draft so cancelling never touches or resurrects it. */
+type Box = Words & { id: number; draftId: string; typingId: string; fromDraft: boolean; text: string; room: { width: number; height: number } };
 /** `drawn`: words that a script of the page wrote, or whose place in its source is not certain. `first`: words not saved have to be dealt with before what the person asked for. */
 type Notice = "phone" | "drawn" | "empty" | "interrupted" | "first";
 /** Why words are kept instead of saved: typing was interrupted, the studio was left in the middle of a word, another version of the page came. */
@@ -119,10 +119,12 @@ export function usePageEditing(o: {
     composing.current = false;
     setBox(null);
     if (then === "discard") {
-      if (!b.fromDraft) forget.current(b.draftId);
+      forget.current(b.typingId);
     } else if (then !== "save") {
+      if (b.typingId !== b.draftId) forget.current(b.typingId);
       edits.keep(b.run, b.siblings, text, KEPT[then], b.draftId);
     } else {
+      if (b.typingId !== b.draftId) forget.current(b.typingId);
       const clean = collapsed(text);
       if (!edits.change(b.run, b.siblings, text, b.draftId)) {
         setNotice("empty");
@@ -137,10 +139,12 @@ export function usePageEditing(o: {
   const open = useCallback((spot: Words, at: Point | null) => {
     close("save");
     const existing = edits.draftEntry(spot.run);
+    const typingId = newDraftId();
     const next: Box = {
       ...spot,
       id: ++boxes.current,
-      draftId: existing?.id ?? newDraftId(),
+      draftId: existing?.id ?? typingId,
+      typingId,
       fromDraft: !!existing,
       text: existing ? existing.text : edits.texts[spot.run],
       room: { width: stage.current?.clientWidth ?? 0, height: stage.current?.clientHeight ?? 0 },
@@ -181,7 +185,9 @@ export function usePageEditing(o: {
     };
     remember.current = () => {
       if (!known) return;
-      const b = openNow.current, left = edits.left(b ? { ...b, typed: typed.current } : undefined);
+      const b = openNow.current;
+      const boxArg = b && (!b.fromDraft || collapsed(typed.current) !== b.text) ? { ...b, draftId: b.typingId, typed: typed.current } : undefined;
+      const left = edits.left(boxArg);
       let failed = false;
       for (const entry of left) {
         const raw = JSON.stringify(entry);
@@ -257,7 +263,10 @@ export function usePageEditing(o: {
 
   const saveOpen = useCallback(() => {
     const b = openNow.current, el = area.current;
-    if (b && el && hasWords(el.value)) edits.change(b.run, b.siblings, el.value, b.draftId);
+    if (b && el && hasWords(el.value)) {
+      if (b.typingId !== b.draftId) forget.current(b.typingId);
+      edits.change(b.run, b.siblings, el.value, b.draftId);
+    }
   }, [edits]);
 
   /** The box lost the caret and nobody pressed anything here: another window has it, or the page took it. */

@@ -665,6 +665,34 @@ test("r9: per-entry drafts stay visible across tabs, crash-reopen, duplicate tab
   assert.ok(afterNewText && afterNewText.includes("Tab 2 brand new"), "new words typed into the same entry must be kept");
 });
 
+test("r9-ce-4: after Tab A discards a draft, Tab B opening that spot, typing new words, and pressing Escape MUST NOT resurrect the old draft (while submitting new words still keeps them)", async () => {
+  const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+  await s.click(0, "Company party");
+  await s.type("Old discarded draft");
+  await s.key("Enter");
+  const [draftKey] = [...s.tab.local.items.keys()];
+  assert.ok(draftKey, "draft stored in localStorage");
+
+  // Tab A discards the draft externally
+  s.tab.local.removeItem(draftKey);
+  assert.equal(s.tab.local.items.size, 0);
+
+  // Tab B opens that spot (sees old draft in memory), types new text, then cancels with Escape
+  await s.click(0, "Company party");
+  assert.equal(s.box()!.props.defaultValue, "Old discarded draft");
+  await s.type("Temporary typed then escaped");
+  await s.key("Escape");
+  assert.equal(s.tab.local.getItem(draftKey), null, "pressing Escape must not resurrect Tab A's discarded draft");
+  assert.equal(s.tab.local.items.size, 0, "no temporary escaped typing or resurrected old draft left in localStorage");
+
+  // Now Tab B opens that spot again, types genuinely new text, and submits (Enter) -> new words ARE kept
+  await s.click(0, "Company party");
+  await s.type("Submitted new words");
+  await s.key("Enter");
+  const entries = [...s.tab.local.items.values()];
+  assert.ok(entries.some((v) => v.includes("Submitted new words")), "new words actually submitted must still be kept");
+});
+
 test("r8-2 & r8-4: two tabs editing different or same spots never auto-write, give truthful notice without Retry, and clear notice after pasting", async () => {
   const s = await opens();
   await s.click(1, "At 6 pm");

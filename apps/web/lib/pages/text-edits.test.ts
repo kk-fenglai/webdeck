@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { msg } from "@/lib/i18n/errors";
-import { readUnsentWords } from "../unsent";
+import { dropUnsentEntry, keepUnsentEntry, readUnsentEntries, readUnsentWord, readUnsentWords } from "../unsent";
 import { readSpot } from "./text-messages";
 import { markRuns, replaceRun } from "./text-runs";
 import { TextEdits, type Saved, type Shown, type Unsaved } from "./text-edits";
@@ -266,9 +266,9 @@ test("own saves in between change nothing about the place, and do not make a num
   u.edits.change(3, [3], "25%");
   await u.edits.settled();
   u.refuse(null);
-  u.edits.change(3, [3], "30%");
+  u.edits.change(3, [3], "30%", u.edits.draftEntry(3)?.id);
   await u.edits.settled();
-  assert.equal(u.edits.unsaved.length, 0, "saving the same spot supersedes its old unsaved draft");
+  assert.equal(u.edits.unsaved.length, 0, "saving the edited draft supersedes that draft");
   assert.deepEqual(u.server, ["East", "10%", "South", "30%"]);
   // bringBack an older unsaved entry for run 3 (was "10%"): now run 3 reads "30%", so Retry must not touch run 1 ("10%")
   u.edits.bringBack([{ run: 3, siblings: [3], was: "10%", text: "25%", why: msg("page.busy"), version: "v1", before: sha256(u.html) }]);
@@ -653,6 +653,154 @@ test("r9 mutation guards: each condition in retry(), meet(), and draftOf() indep
     const t = open(["Oak", "Pine"]);
     t.edits.unsaved = [{ ...baseEntry(), before: "different-mark" }];
     assert.equal(t.edits.draftOf(0), "Oak");
+  }
+});
+
+test("r9-ce-1, r9-ce-2, r9-ce-3: per-id operations when two tabs edit the same spot never delete or erase another tab's distinct draft", async () => {
+  const fakeStore = () => {
+    const items = new Map<string, string>();
+    const store = {
+      get length() { return items.size; },
+      key: (i: number) => [...items.keys()][i] ?? null,
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+    };
+    return { items, store };
+  };
+  const makeServer = (initialLines: string[]) => {
+    let html = paragraphs(initialLines), version = "v1", mark = sha256(html), offline = false;
+    return {
+      get html() { return html; },
+      get version() { return version; },
+      get mark() { return mark; },
+      setOffline(v: boolean) { offline = v; },
+      async save(c: Change): Promise<Saved> {
+        if (offline) return { ok: false, error: msg("text.offline") };
+        if (c.base !== version) return { ok: false, error: msg("page.stale") };
+        const res = replaceRun(html, c.run, c.was, c.text);
+        if ("refused" in res) return { ok: false, error: msg("text.changed") };
+        html = res.html;
+        mark = sha256(html);
+        version = idAfter(c, html);
+        return { ok: true, versionId: version, mark };
+      },
+    };
+  };
+  const makeTab = (store: ReturnType<typeof fakeStore>["store"], server: ReturnType<typeof makeServer>) => {
+    const persisted = new Map<string, { text: string; raw: string }>();
+    let edits!: TextEdits;
+    const remember = () => {
+      for (const entry of edits.left()) {
+        const raw = JSON.stringify(entry);
+        const prev = persisted.get(entry.id);
+        if (prev && prev.raw === raw) continue;
+        const textChanged = !prev || prev.text !== entry.text;
+        if (keepUnsentEntry(() => store, "u1", "d1", "page-text", entry.id, entry, !textChanged)) {
+          persisted.set(entry.id, { text: entry.text, raw });
+        }
+      }
+    };
+    edits = new TextEdits({
+      save: (c) => server.save(c),
+      show: () => {},
+      changed: remember,
+      stored: () => {},
+      refused: () => {},
+      resolved: (entry) => {
+        dropUnsentEntry(() => store, "u1", "d1", "page-text", entry.id, entry.text);
+        persisted.delete(entry.id);
+      },
+    }, 5000);
+    return {
+      edits,
+      load(texts: string[]) {
+        edits.loaded(server.version, texts, server.mark);
+        const entries = readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord);
+        for (const e of entries) persisted.set(e.id, { text: e.text, raw: JSON.stringify(e) });
+        edits.bringBack(entries);
+      },
+    };
+  };
+
+  // R9-CE-1: Two tabs edit the SAME spot offline -> Tab 3 retries Tab 1's draft to success ->
+  // Tab 2's draft stays in UI & localStorage, marked gone (copy/discard only, no auto-write or retry)
+  {
+    const { store } = fakeStore();
+    const server = makeServer(["原标题", "原正文"]);
+    const tab1 = makeTab(store, server), tab2 = makeTab(store, server);
+    tab1.load(["原标题", "原正文"]);
+    tab2.load(["原标题", "原正文"]);
+    server.setOffline(true);
+    tab1.edits.change(0, [0], "甲标签页打的字");
+    await tab1.edits.settled();
+    tab2.edits.change(0, [0], "乙标签页打的字");
+    await tab2.edits.settled();
+    assert.equal(readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord).length, 2);
+
+    server.setOffline(false);
+    const tab3 = makeTab(store, server);
+    tab3.load(["原标题", "原正文"]);
+    assert.equal(tab3.edits.unsaved.length, 2);
+    const tab1Entry = tab3.edits.unsaved.find((u) => u.text === "甲标签页打的字")!;
+    assert.equal(tab3.edits.retry(tab1Entry), true);
+    await tab3.edits.settled();
+
+    const storedAfter = readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord);
+    assert.equal(storedAfter.some((u) => u.text === "乙标签页打的字"), true, "R9-CE-1: Tab 2 draft must stay in localStorage");
+    const tab2Entry = tab3.edits.unsaved.find((u) => u.text === "乙标签页打的字");
+    assert.ok(tab2Entry, "R9-CE-1: Tab 2 draft must stay in UI");
+    assert.equal(tab2Entry.gone, true, "R9-CE-1: Tab 2 draft must be marked gone (copy/discard only) since the spot changed");
+    assert.equal(tab3.edits.retry(tab2Entry), false, "R9-CE-1: Tab 2 draft must not auto-write or retry onto changed spot");
+  }
+
+  // R9-CE-2: Two tabs edit the SAME spot offline -> Tab 3 retries Tab 1's draft while still offline ->
+  // Tab 2's draft stays in UI
+  {
+    const { store } = fakeStore();
+    const server = makeServer(["原标题", "原正文"]);
+    const tab1 = makeTab(store, server), tab2 = makeTab(store, server);
+    tab1.load(["原标题", "原正文"]);
+    tab2.load(["原标题", "原正文"]);
+    server.setOffline(true);
+    tab1.edits.change(0, [0], "甲标签页打的字");
+    await tab1.edits.settled();
+    tab2.edits.change(0, [0], "乙标签页打的字");
+    await tab2.edits.settled();
+
+    const tab3 = makeTab(store, server);
+    tab3.load(["原标题", "原正文"]);
+    assert.equal(tab3.edits.unsaved.length, 2);
+    const tab1Entry = tab3.edits.unsaved.find((u) => u.text === "甲标签页打的字")!;
+    tab3.edits.retry(tab1Entry);
+    await tab3.edits.settled();
+    assert.equal(tab3.edits.unsaved.some((u) => u.text === "乙标签页打的字"), true, "R9-CE-2: failed retry must not erase Tab 2 draft from UI");
+    assert.equal(tab3.edits.unsaved.length, 2);
+  }
+
+  // R9-CE-3: Two tabs edit the SAME spot offline -> Tab 3 reverts firstDraft back to original text ->
+  // otherDraft stays in localStorage and UI
+  {
+    const { store } = fakeStore();
+    const server = makeServer(["原标题", "原正文"]);
+    const tab1 = makeTab(store, server), tab2 = makeTab(store, server);
+    tab1.load(["原标题", "原正文"]);
+    tab2.load(["原标题", "原正文"]);
+    server.setOffline(true);
+    tab1.edits.change(0, [0], "甲标签页打的字");
+    await tab1.edits.settled();
+    tab2.edits.change(0, [0], "乙标签页打的字");
+    await tab2.edits.settled();
+
+    const tab3 = makeTab(store, server);
+    tab3.load(["原标题", "原正文"]);
+    const firstDraft = tab3.edits.draftEntry(0)!;
+    const otherDraft = tab3.edits.unsaved.find((u) => u.id !== firstDraft.id)!;
+    tab3.edits.change(0, [0], "原标题", firstDraft.id);
+
+    const storedAfter = readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord);
+    assert.equal(storedAfter.some((u) => u.id === otherDraft.id), true, "R9-CE-3: reverting one draft must not delete another tab's draft");
+    assert.equal(tab3.edits.unsaved.some((u) => u.id === otherDraft.id), true, "R9-CE-3: other draft stays in UI");
   }
 });
 
