@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
     })),
     // A form that is now the window for a new project, which ?new= opens with that kind chosen.
     { source: "/pages/new", destination: "/home?new=page", permanent: false },
+    // Old "Recent" view merged into "My projects".
+    { source: "/recent", destination: "/home?view=mine", permanent: false },
   ],
   // How an AI app finds out where to sign in; the standards fix these addresses.
   rewrites: async () => [
@@ -36,6 +38,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/decks/*/pdf": ["@sparticuz/chromium", "playwright-core", "@fontsource-variable/noto-sans-sc", "@fontsource-variable/noto-serif-sc"]
       .map((name) => `../../node_modules/${name}/**`),
+    // the program that reads an uploaded file, for the ways a file comes in; scripts/check-reader.mjs reads two files with it
+    ...Object.fromEntries(["/api/slides/*/files", "/api/mcp/files", "/api/mcp", "/api/connect/files", "/api/knowledge"].map((route) => [route, [".reader/reader.cjs"]])),
   },
   turbopack: {
     rules: {

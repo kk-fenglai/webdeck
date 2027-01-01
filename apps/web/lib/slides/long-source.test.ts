@@ -93,6 +93,7 @@ test("over 800k chars total: free page turn refuses without calling AI and names
     rewrite: async function* () { aiCalls++; yield ""; },
     resolveImages: async () => { throw new Error("should not resolve images"); },
     save: async () => { throw new Error("should not save"); },
+    reply: async () => { throw new Error("should not reply"); },
     whyNotStart: async () => null,
     charge: async () => { throw new Error("should not charge"); },
     acquire: async () => true,

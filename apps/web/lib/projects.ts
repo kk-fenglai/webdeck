@@ -4,32 +4,46 @@ import type { Why } from "@/lib/slides/permissions";
 
 export type ProjectCard = {
   id: string; kind: DeckKind; title: string; theme: string; lang: string;
-  updatedAt: Date; ownerId: string; ownerName: string; ownerLeft: boolean; why: Why;
+  updatedAt: Date; lastOpenedAt?: Date | null; lastEditedAt?: Date | null;
+  ownerId: string; ownerName: string; ownerLeft: boolean; why: Why;
   departmentId: string | null; department: string | null; period: string | null; submitted: boolean;
   published: boolean; opens: number;
 };
-export type ProjectView = "recent" | "mine" | "shared";
+export type ProjectView = "mine" | "shared";
 export type ProjectFilter = { kind?: DeckKind; departmentId?: string; period?: string };
+export type HomeRoute =
+  | { mode: "new" }
+  | { mode: "list"; view: ProjectView; filter: ProjectFilter }
+  | { mode: "redirect"; to: string };
+
+/** Effective sort timestamp for a user: the later of their last open and last edit, or decks.updatedAt when they have no record yet. */
+export function activityTime(card: Pick<ProjectCard, "updatedAt" | "lastOpenedAt" | "lastEditedAt">): number {
+  const opened = card.lastOpenedAt?.getTime();
+  const edited = card.lastEditedAt?.getTime();
+  if (opened !== undefined && edited !== undefined) return Math.max(opened, edited);
+  if (opened !== undefined) return opened;
+  if (edited !== undefined) return edited;
+  return card.updatedAt.getTime();
+}
 
 export function selectProjects(cards: ProjectCard[], view: ProjectView, me: string, filter: ProjectFilter): ProjectCard[] {
   return cards
-    .filter((c) => (view === "mine" ? c.ownerId === me : view === "shared" ? c.ownerId !== me : true))
+    .filter((c) => (view === "mine" ? c.ownerId === me : c.ownerId !== me))
     .filter((c) => !filter.kind || c.kind === filter.kind)
     .filter((c) => !filter.departmentId || c.departmentId === filter.departmentId)
     .filter((c) => !filter.period || c.period === filter.period)
-    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+    .sort((a, b) => (activityTime(b) - activityTime(a)) || (b.updatedAt.getTime() - a.updatedAt.getTime()));
 }
 
 export const projectKindLabel = (card: Pick<ProjectCard, "kind">): string => (card.kind === "page" ? "自由页面" : "幻灯片");
 
-/** What each list is called, what stands over the box in it, and what it says while it is empty. */
+/** What each list is called, its page heading, and what it says while empty. */
 export const PROJECT_VIEWS: Record<ProjectView, { name: string; heading: string; empty: string }> = {
-  recent: { name: "最近", heading: "今天要做什么？", empty: "还没有工程。在上面说一句要做什么。" },
-  mine: { name: "我的工程", heading: "我的工程", empty: "你还没有自己的工程。在上面说一句要做什么。" },
-  shared: { name: "分享给我的", heading: "分享给我的", empty: "还没有人分享工程给你。" },
+  mine: { name: "我的项目", heading: "我的项目", empty: "还没有项目。" },
+  shared: { name: "分享给我的", heading: "分享给我的", empty: "还没有人分享项目给你。" },
 };
 
-export const emptyWords = (view: ProjectView, filter: ProjectFilter): string => (Object.keys(filter).length > 0 ? "没有符合条件的工程。" : PROJECT_VIEWS[view].empty);
+export const emptyWords = (view: ProjectView, filter: ProjectFilter): string => (Object.keys(filter).length > 0 ? "没有符合条件的项目。" : PROJECT_VIEWS[view].empty);
 
 function whyWords(why: Exclude<Why, { via: "owner" }>, t: T): string {
   switch (why.via) {
@@ -63,13 +77,20 @@ export const coverHref = (card: Pick<ProjectCard, "id" | "updatedAt">) => `/api/
 
 export const projectHref = (card: Pick<ProjectCard, "id" | "kind">): `/${string}` => `/${card.kind === "page" ? "pages" : "slides"}/${card.id}`;
 
-export function parseProjectQuery(sp: Record<string, string | undefined>): { view: ProjectView; filter: ProjectFilter } {
-  const view: ProjectView = sp.view === "mine" || sp.view === "shared" ? sp.view : "recent";
+export function parseProjectQuery(sp: Record<string, string | undefined>): HomeRoute {
   const filter: ProjectFilter = {};
   if (sp.type === "slides") filter.kind = "slides";
   else if (sp.type === "page") filter.kind = "page";
   if (sp.department) filter.departmentId = sp.department;
   const period = sp.period?.trim();
   if (period) filter.period = period;
-  return { view, filter };
+  if (sp.view === "mine" || sp.view === "shared") return { mode: "list", view: sp.view, filter };
+  if (sp.view === "recent" || Object.keys(filter).length > 0) {
+    const q = new URLSearchParams({ view: "mine" });
+    if (filter.kind) q.set("type", filter.kind);
+    if (filter.departmentId) q.set("department", filter.departmentId);
+    if (filter.period) q.set("period", filter.period);
+    return { mode: "redirect", to: `/home?${q}` };
+  }
+  return { mode: "new" };
 }

@@ -1,6 +1,7 @@
-import { and, desc, eq, gt, ne, or, isNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, ne, or, isNull, lte } from "drizzle-orm";
 import { deckMessages, decks, deckSources, knowledgeFiles, users } from "@/lib/db/schema";
 import { msg, type Message } from "@/lib/i18n/errors";
+import type { DbExecutor } from "@/lib/publish";
 import { abortLocalTurns } from "./turn-stop";
 
 export const LOCK_TTL_MS = 5 * 60_000;
@@ -19,9 +20,11 @@ export type StoppedMessage = {
   slideIndex: number | null;
 };
 
+export type TurnStatus = "saved" | "failed" | "stopped";
+
 export type StopLockResult =
   | { status: "stopped"; versionId: string | null; changedAt: string; message: StoppedMessage | null }
-  | { status: "already_free"; versionId: string | null; changedAt: string }
+  | { status: "already_free"; versionId: string | null; changedAt: string; turnStatus?: TurnStatus }
   | { status: "forbidden" }
   | { status: "missing" };
 
@@ -29,9 +32,11 @@ export type StopLockResult =
  * What GET /api/pages/[id]/lock answers and the studios show: who edits, for how long already (`elapsedMs`, absent when
  * free), and the page's current version. A duration, not a time: the reader's clock may be off. `token` is the ISO
  * `lockedUntil` of the current turn, returned only when `state === "mine"` so the holder can stop that exact turn.
+ * `messageId` is the running turn's user message id (when `state === "mine"`), and `turnStatus` answers directly
+ * whether a queried `messageId` saved, failed, or was stopped.
  * `changedAt` is when the page was last changed by anyone, for a studio to tell that it shows an older one.
  */
-export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; token?: string; versionId: string | null; changedAt?: string };
+export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; token?: string; messageId?: string; turnStatus?: TurnStatus; versionId: string | null; changedAt?: string };
 
 export function lockState(row: { lockedBy: string | null; lockedUntil: Date | null }, me: string, now: Date): LockState {
   if (!row.lockedBy || !row.lockedUntil || row.lockedUntil <= now) return "free";
@@ -105,12 +110,49 @@ export async function releaseLock(deckId: string, userId: string, token?: Date):
 }
 
 /**
+ * Authoritatively checks whether a turn (identified by its stored user `messageId`) saved, failed, or was stopped:
+ * - `"stopped"`: the user message was removed from `deck_messages` by `stopLock`.
+ * - `"saved"`: the user message exists and an assistant reply was stored after it (covers page save, slides saveTurn, and slides saveReply).
+ * - `"failed"`: the user message exists with no assistant reply after it (left in chat for retry).
+ */
+export async function turnStatusOf(deckId: string, messageId: string, exec?: DbExecutor): Promise<TurnStatus> {
+  const runner = exec ?? (await getDb());
+  const [userMsg] = await runner
+    .select({ id: deckMessages.id, createdAt: deckMessages.createdAt })
+    .from(deckMessages)
+    .where(and(eq(deckMessages.id, messageId), eq(deckMessages.deckId, deckId)))
+    .limit(1);
+  if (!userMsg) return "stopped";
+  const rows = await runner
+    .select({ id: deckMessages.id, role: deckMessages.role })
+    .from(deckMessages)
+    .where(and(eq(deckMessages.deckId, deckId), gte(deckMessages.createdAt, userMsg.createdAt)))
+    .orderBy(asc(deckMessages.createdAt));
+  const idx = rows.findIndex((r) => r.id === userMsg.id);
+  return idx !== -1 && rows.slice(idx + 1).some((r) => r.role === "assistant") ? "saved" : "failed";
+}
+
+/** The running turn's stored user message id when `userId` holds `token`, or undefined if not yet inserted. */
+export async function activeTurnMessageId(deckId: string, userId: string, token: Date): Promise<string | undefined> {
+  const db = await getDb();
+  const cutoff = new Date(token.getTime() - LOCK_TTL_MS - 5_000);
+  const [last] = await db
+    .select({ id: deckMessages.id, role: deckMessages.role, userId: deckMessages.userId, createdAt: deckMessages.createdAt })
+    .from(deckMessages)
+    .where(eq(deckMessages.deckId, deckId))
+    .orderBy(desc(deckMessages.createdAt))
+    .limit(1);
+  if (last && last.role === "user" && last.userId === userId && last.createdAt >= cutoff) return last.id;
+  return undefined;
+}
+
+/**
  * Stops the specific turn `(userId, token)` in one transaction: locks the deck row (`FOR UPDATE`), verifies
  * `lockedBy === userId && lockedUntil === token` (even if the 5-minute TTL has passed), clears the lock, and removes
  * the turn's unanswered user message atomically. A mismatched token (late stop colliding with a newer turn) leaves the
  * newer turn untouched. Refuses with `forbidden` when another user holds an active lock.
  */
-export async function stopLock(deckId: string, userId: string, token: Date, o: { now?: Date; startedAfter?: Date } = {}): Promise<StopLockResult> {
+export async function stopLock(deckId: string, userId: string, token: Date, o: { now?: Date; startedAfter?: Date; messageId?: string } = {}): Promise<StopLockResult> {
   const withTransaction = await getTx();
   const now = o.now ?? new Date();
   const result = await withTransaction(async (tx): Promise<StopLockResult> => {
@@ -131,7 +173,7 @@ export async function stopLock(deckId: string, userId: string, token: Date, o: {
         .orderBy(desc(deckMessages.createdAt))
         .limit(1);
       let message: StoppedMessage | null = null;
-      if (last && last.role === "user" && last.userId === userId && last.createdAt >= cutoff) {
+      if (last && last.role === "user" && last.userId === userId && last.createdAt >= cutoff && (!o.messageId || last.id === o.messageId)) {
         await tx.delete(deckMessages).where(and(eq(deckMessages.id, last.id), eq(deckMessages.deckId, deckId)));
         let files: { id: string; name: string }[] | undefined;
         if (last.attachments.length) {
@@ -151,7 +193,8 @@ export async function stopLock(deckId: string, userId: string, token: Date, o: {
 
     const state = lockState(fresh, userId, now);
     if (typeof state === "object" && "heldBy" in state) return { status: "forbidden" };
-    return { status: "already_free", versionId: fresh.currentVersionId, changedAt: fresh.updatedAt.toISOString() };
+    const turnStatus = o.messageId ? await turnStatusOf(deckId, o.messageId, tx) : undefined;
+    return { status: "already_free", versionId: fresh.currentVersionId, changedAt: fresh.updatedAt.toISOString(), ...(turnStatus ? { turnStatus } : {}) };
   });
 
   if (result.status === "stopped") abortLocalTurns(deckId, userId, token);

@@ -1,3 +1,4 @@
+import "./extract/test-reader";
 import { actAs, form } from "./test-session";
 import { migrated } from "./db/test-db";
 import test, { before, beforeEach, mock } from "node:test";
@@ -681,12 +682,18 @@ test("T13 & Correction #2: lock and upload race — post-auth suspend prevents t
   );
 
   // keepUpload refuses suspended user (even though caller was fetched before suspend!)
-  await assert.rejects(() =>
-    keepUpload(caller, {
-      name: "notes.txt",
-      mime: "text/plain",
-      data: new TextEncoder().encode("hello world"),
-    }),
+  await assert.rejects(
+    () =>
+      keepUpload(
+        caller,
+        {
+          name: "notes.txt",
+          mime: "text/plain",
+          data: new TextEncoder().encode("hello world"),
+        },
+        { by: Date.now() + 60_000, queued: false },
+      ),
+    /suspended/i,
   );
 
   // isUserActiveForShare returns false inside tx

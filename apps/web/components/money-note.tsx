@@ -25,7 +25,7 @@ export function MoneyNote({ money, has, refusal = null, presses = 0 }: { money: 
         {" · "}{has ? t("每次让 AI 改都会扣钱。") : t("写一稿加两次 AI 修改，一共大概 {from} 到 {to}", { from: dollars(from), to: dollars(to) })}
         {has === "slides" && `${lang === "zh" ? "" : " "}${t("自己改字不花钱。")}`}
       </p>
-      {!short && left < to && <p>{t("不会欠费，余额不够付时扣到 $0 为止。")}</p>}
+      {!short && left < to && <p>{t("AI 代写最多把余额扣到 $0。")}</p>}
       {short && (presses
         ? <p key={presses} ref={intoView} role="alert" className="note-warn refused"><Said message={short} /></p>
         : <p className="note-warn"><Said message={short} /></p>)}

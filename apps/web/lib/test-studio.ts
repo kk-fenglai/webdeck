@@ -119,7 +119,16 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
           message: removed ? { content: removed.content, attachments: removed.attachments.map((a) => a.id), files: removed.attachments, slideIndex: removed.slideIndex } : null,
         });
       }
-      if (url.endsWith("/lock")) return Response.json(project.lock ?? { state: "free", versionId: project.versionId });
+      if (url.endsWith("/lock") || url.includes("/lock?")) {
+        const base = project.lock ?? { state: "free", versionId: project.versionId };
+        const qMsgId = new URL(url, "http://localhost:3000").searchParams.get("messageId");
+        if (qMsgId && base.state !== "mine") {
+          const idx = project.messages.findIndex((m) => m.id === qMsgId);
+          const turnStatus = idx === -1 ? "stopped" : project.messages.slice(idx + 1).some((m) => m.role === "assistant") ? "saved" : "failed";
+          return Response.json({ ...base, turnStatus });
+        }
+        return Response.json(base);
+      }
       if (url === "/api/uploads") { await new Promise<void>((done, no) => uploads.push({ done, fail: () => no(new TypeError("Load failed")) })); return Response.json({ key: JSON.parse(init!.body as string).name, url: "put", method: "PUT", headers: {} }); }
       if (url === "put") return new Response(null);
       if (url.endsWith("/files")) {

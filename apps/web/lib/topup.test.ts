@@ -336,7 +336,7 @@ test("switched off, there is no way to order, and what was already paid or goes 
 });
 
 test("switched on, the page has the amounts, the rule for refunds and no address to write to for money", async () => {
-  for (const [lang, rule] of [["en", /haven't used can be refunded within 14 days/], ["zh", /充值后 14 天内可以退还没用过的部分/]] as const) {
+  for (const [lang, rule] of [["en", /Write to .* within 14 days of a top-up to refund what you haven't used\./], ["zh", /充值后 14 天内写信到 .*，可退还没用过的部分。/]] as const) {
     const text = await says({}, lang);
     for (const amount of ["$10", "$20", "$50"]) assert.ok(text.includes(amount));
     assert.match(text, rule);
@@ -372,11 +372,13 @@ test("coming back shows one's own payment, waits for its notice, and shows nothi
 // ---------- what can be refunded: the query the owner runs, taken from the document they take it from ----------
 const DOC = readFileSync(new URL("../../../docs/deploy-vercel.md", import.meta.url), "utf8");
 const QUERY = DOC.match(/```sql\n(\s+with [^`]*?)```/)![1].replace("customer@example.com", " A@example.com ");
-const rows = async () => (await db.execute<Record<string, string>>(sql.raw(QUERY))).rows.reverse()
+const dayUtc = (offsetDays = 0) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+const queryFor = (mailDay: string | null = dayUtc()) => (mailDay === null ? QUERY : QUERY.replace("YYYY-MM-DD", mailDay));
+const rows = async (mailDay: string | null = dayUtc()) => (await db.execute<Record<string, string>>(sql.raw(queryFor(mailDay)))).rows.reverse()
   .map((r) => ({ paid: Number(r["美元"]), most: Number(r["最多可退美元"] ?? r["可退美元"]), verdict: r["能不能退"] }));
 /** Of each payment, oldest first: what was paid, and the most that can be refunded or why not. Never more in all than the balance. */
-const verdicts = async () => {
-  const all = (await rows()).map(({ paid, most, verdict }) => [paid, verdict.startsWith("不能退") ? verdict.split("：")[1] : most]);
+const verdicts = async (mailDay: string | null = dayUtc()) => {
+  const all = (await rows(mailDay)).map(({ paid, most, verdict }) => [paid, verdict.startsWith("不能退") ? verdict.split("：")[1] : most]);
   const inAll = all.reduce((n, [, can]) => n + (typeof can === "number" ? can : 0), 0);
   assert.ok(inAll <= Math.max(0, await dollarsOf()) + 1e-9, `${inAll} is more than the balance`);
   return all;
@@ -529,12 +531,56 @@ test("made-up histories of payments, gifts, turns, refunds and disputes come out
   }
   assert.ok(wonBack > 5 && below > 5, `${wonBack} ${below}`);
 });
-test("after 14 days it is too late, and the page and the query name the same number", async () => {
-  await top(10);
+test("after 14 days it is too late, counted by when the customer wrote (UTC), and the page and the query name the same number", async () => {
+  const id = await top(20);
   await db.execute(sql`alter table ledger disable trigger ledger_is_final`);
-  const aged = async (days: number) => { await db.execute(sql.raw(`update ledger set created_at = now() - interval '${days} days'`)); return verdicts(); };
-  assert.deepEqual(await aged(13.99), [[10, 10]]); assert.deepEqual(await aged(14.01), [[10, "超过 14 天"]]);
-  await db.execute(sql`alter table ledger enable trigger ledger_is_final`);
+  try {
+    // arrived 20 UTC days ago (late in that UTC day); processed today
+    await db.execute(sql.raw(`update ledger set created_at = ((now() at time zone 'UTC')::date - interval '20 days' + interval '23 hours')`));
+    // wrote on day 14 (6 days ago): still in time even though processed on day 20
+    assert.deepEqual(await verdicts(dayUtc(-6)), [[20, 20]]);
+    assert.match((await rows(dayUtc(-6)))[0].verdict, /^先查 Stripe：/);
+    // wrote on day 15 (5 days ago): too late
+    assert.deepEqual(await verdicts(dayUtc(-5)), [[20, "超过 14 天"]]);
+    // already partially refunded: only what is left can be refunded
+    await send(body("refund.created", refunded(id, 1.5)));
+    assert.deepEqual(await verdicts(dayUtc(-6)), [[20, 18.5]]);
+    // spent after writing: current ledger still counts
+    await spend(3);
+    assert.deepEqual(await verdicts(dayUtc(-6)), [[20, 15.5]]);
+  } finally {
+    await db.execute(sql`alter table ledger enable trigger ledger_is_final`);
+  }
   const { REFUND_DAYS } = await import("./topup");
   assert.ok(QUERY.includes(`interval '${REFUND_DAYS} days'`) && QUERY.includes(`超过 ${REFUND_DAYS} 天`));
+});
+
+test("missing, invalid, future or earlier-than-arrival mail dates never mislead", async () => {
+  await top(10);
+  // placeholder left untouched or empty: must not say expired, must ask for the date
+  for (const blank of [null, ""]) {
+    const [row] = await rows(blank);
+    assert.equal(row.most, 0);
+    assert.doesNotMatch(row.verdict, /超过 14 天/);
+    assert.match(row.verdict, /先填来信日期/);
+  }
+  // invalid dates do not crash and do not mislead
+  for (const bad of ["2026-02-30", "2026-13-01", "not-a-date"]) {
+    const [row] = await rows(bad);
+    assert.equal(row.most, 0);
+    assert.match(row.verdict, /先检查来信日期/);
+  }
+  // future UTC date
+  const [future] = await rows(dayUtc(1));
+  assert.equal(future.most, 0);
+  assert.match(future.verdict, /先检查来信日期.*将来/);
+  // top-up arrived after the customer's mail date
+  const [later] = await rows(dayUtc(-1));
+  assert.equal(later.most, 0);
+  assert.match(later.verdict, /^不能退：.*来信之后才到账/);
+});
+
+test("the refund guide covers warning_closed and prior partial refunds", () => {
+  assert.match(DOC, /warning_closed/);
+  assert.match(DOC, /没用过且之前没退过/);
 });

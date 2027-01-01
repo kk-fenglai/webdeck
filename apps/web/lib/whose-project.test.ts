@@ -35,19 +35,29 @@ const find = (node: ReactNode, name: string): ReactElement<Record<string, unknow
     if (found) return found;
   }
 };
+const findTag = (node: ReactNode, tag: string): ReactElement<Record<string, unknown>> | undefined => {
+  for (const n of Children.toArray(node)) if (isValidElement<Record<string, unknown>>(n)) {
+    const found = n.type === tag ? n : findTag(n.props.children as ReactNode, tag);
+    if (found) return found;
+  }
+};
 const DAY = /(\d+月\d+日|\d+\/\d+|\d+ \w{3}).*$/;
 /** The page as `who` has it: its two titles, the list as HTML, and the lines of each card under its title, without the date. */
-async function home(who: string, query: Record<string, string> = {}, lang: Lang = "zh") {
+async function home(who: string, query: Record<string, string> = { view: "shared" }, lang: Lang = "zh") {
   const { value } = await actAs(who, async () => {
     const props = { searchParams: Promise.resolve(query) };
     const tree = await page.default(props);
-    return { tab: (await (page.generateMetadata as (p: typeof props) => Promise<{ title: string }>)(props)).title, title: find(tree, "HomeHero")!.props.title, html: await markup(find(tree, "ProjectGrid")) };
+    const hero = find(tree, "HomeHero");
+    const h1 = hero ? undefined : findTag(tree, "h1");
+    const grid = find(tree, "ProjectGrid");
+    const title = hero ? hero.props.title : h1?.props.children;
+    return { tab: (await (page.generateMetadata as (p: typeof props) => Promise<{ title: string }>)(props)).title, title, html: grid ? await markup(grid) : "" };
   }, { cookies: { lang } });
   const { html } = value!;
   const cards = [...html.matchAll(/<a\b.*?<\/a>/g)].map(([a]) => [...a.matchAll(/<div\b[^>]*class="[^"]*text-\[1\dpx\][^"]*"[^>]*>(.*?)<\/div>/g)].slice(1).map((d) => d[1].replace(/<[^>]+>/g, "").replace(DAY, "").replace(/ · $/, "")));
   return { ...value!, cards, words: html.replace(/<[^>]+>/g, "") };
 }
-const line = async (who = "me", lang: Lang = "zh") => (await home(who, {}, lang)).cards[0]?.[1];
+const line = async (who = "me", lang: Lang = "zh") => (await home(who, { view: "shared" }, lang)).cards[0]?.[1];
 
 for (const [what, over, grants, zh, en] of [
   ["I was added", {}, [["user", "me"]], "李华 · 分享给你", "李华 · Shared with you"],
@@ -84,7 +94,7 @@ test("an admin reads that they see it as an admin only when nothing else lets th
 test("my own project says neither, however others see it, and leaves no empty line", async () => {
   await project({ ownerId: "me", departmentId: "sales", visibility: "org" }, ["user", "me"]);
   await project({ ownerId: "boss" });
-  for (const [who, view] of [["me", ""], ["me", "mine"], ["boss", "mine"]]) assert.equal((await home(who, { view })).cards[0].length, 1);
+  for (const [who, view] of [["me", "mine"], ["boss", "mine"]]) assert.equal((await home(who, { view })).cards[0].length, 1);
 });
 
 test("an owner without a name goes by the address colleagues see in the team list; one who left does not", async () => {
@@ -111,21 +121,21 @@ test("a card names a department once", async () => {
   assert.deepEqual((await home("me")).cards, [["幻灯片 · 销售部 · 2026-Q3 · 草稿", "李华 · 分享给你"]]);
 });
 
-test("each list has its own title on the page and in the browser's tab", async () => {
+test("each page has its own title on the page and in the browser's tab", async () => {
   for (const [lang, view, tab, title] of [
-    ["zh", "", "最近", "今天要做什么？"], ["zh", "mine", "我的工程", "我的工程"], ["zh", "shared", "分享给我的", "分享给我的"],
-    ["en", "", "Recent", "What are we making today?"], ["en", "mine", "My projects", "My projects"], ["en", "shared", "Shared with me", "Shared with me"],
+    ["zh", "", "新建", "今天要做什么？"], ["zh", "mine", "我的项目", "我的项目"], ["zh", "shared", "分享给我的", "分享给我的"],
+    ["en", "", "New", "What are we making today?"], ["en", "mine", "My projects", "My projects"], ["en", "shared", "Shared with me", "Shared with me"],
   ] as const) {
-    const shown = await home("me", { view }, lang);
+    const shown = await home("me", view ? { view } : {}, lang);
     assert.deepEqual([shown.tab, shown.title], [tab, title], `${lang} ${view}`);
   }
 });
 
 test("an empty list says so in its own words, and a filter that leaves nothing says that", async () => {
-  const none = { zh: "没有符合条件的工程。", en: "No projects match these filters." };
+  const none = { zh: "没有符合条件的项目。", en: "No projects match these filters." };
   for (const [lang, view, words] of [
-    ["zh", "", "还没有工程。在上面说一句要做什么。"], ["zh", "mine", "你还没有自己的工程。在上面说一句要做什么。"], ["zh", "shared", "还没有人分享工程给你。"],
-    ["en", "", "No projects yet. Say what you want to make above."], ["en", "mine", "You have no projects of your own yet. Say what you want to make above."], ["en", "shared", "No one has shared a project with you yet."],
+    ["zh", "mine", "还没有项目。"], ["zh", "shared", "还没有人分享项目给你。"],
+    ["en", "mine", "No projects yet."], ["en", "shared", "No one has shared a project with you yet."],
   ] as const) {
     assert.equal((await home("me", { view }, lang)).words, words);
     for (const filter of [{ type: "page" }, { department: "sales" }, { period: "2026-Q3" }] as Record<string, string>[]) assert.equal((await home("me", { view, ...filter }, lang)).words, none[lang]);
