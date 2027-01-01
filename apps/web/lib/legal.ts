@@ -1,0 +1,232 @@
+// Single source of truth for Allpage's public legal pages: reads docs/legal/*.md directly, strips owner-only draft notes
+// when rendering, and exposes a release gate that fails whenever any placeholder or draft marker remains.
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { Lang } from "./i18n/core";
+
+export type LegalDocKind = "privacy" | "terms";
+export const LEGAL_DOCS: readonly LegalDocKind[] = ["privacy", "terms"];
+export const LEGAL_LANGS: readonly Lang[] = ["zh", "en"];
+
+export type InlineNode =
+  | { type: "text"; text: string }
+  | { type: "strong"; text: string }
+  | { type: "code"; text: string }
+  | { type: "link"; text: string; href: string };
+
+export type LegalBlock =
+  | { type: "heading"; level: 2 | 3; text: string }
+  | { type: "paragraph"; inlines: InlineNode[] }
+  | { type: "list"; items: InlineNode[][] }
+  | { type: "table"; headers: InlineNode[][]; rows: InlineNode[][][] };
+
+export type LegalDocument = {
+  title: string;
+  effectiveDate: string | null;
+  blocks: LegalBlock[];
+};
+
+export type LegalGap = {
+  file: string;
+  line: number;
+  section: string;
+  kind: "placeholder" | "draft-note" | "unfilled-marker" | "owner-note";
+  match: string;
+};
+
+const DRAFT_TITLE_SUFFIX = /\s*(?:（草稿）|\(draft\))\s*$/i;
+const OWNER_BANNER_LINE = /^\*\*草稿，还没有生效。?\*\*|^\*\*This is a draft and is not in force\.?\*\*/i;
+const EFFECTIVE_DATE_LINE = /^(?:生效日期：|Effective date:\s*)/i;
+const SAFE_HREF = /^(?:https?:\/\/|mailto:)/i;
+const INLINE_TOKEN = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)/g;
+
+const PLACEHOLDER_RE = /\[\[[^\]]+\]\]/g;
+const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
+const DRAFT_NOTE_RE = /(?:（草稿）|\(draft\)|草稿，还没有生效|This is a draft and is not in force)/gi;
+const UNFILLED_MARKER_RE = /(?:待补充|待补|待定|待确认|\bTo be added\b|\bTODO\b|\bTBD\b)/gi;
+
+function legalDir(): string {
+  const candidates = [
+    resolve(process.cwd(), "../../docs/legal"),
+    resolve(process.cwd(), "docs/legal"),
+  ];
+  for (const dir of candidates) if (existsSync(join(dir, "privacy.en.md"))) return dir;
+  throw new Error("docs/legal directory not found");
+}
+
+export function legalFileName(kind: LegalDocKind, lang: Lang): string {
+  return `${kind}.${lang}.md`;
+}
+
+export function readLegalSource(kind: LegalDocKind, lang: Lang): string {
+  return readFileSync(join(legalDir(), legalFileName(kind, lang)), "utf8").replace(/\r\n/g, "\n");
+}
+
+export function parseInline(text: string): InlineNode[] {
+  const nodes: InlineNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(INLINE_TOKEN)) {
+    const start = match.index ?? 0;
+    if (start > last) nodes.push({ type: "text", text: text.slice(last, start) });
+    if (match[1] !== undefined) {
+      nodes.push({ type: "strong", text: match[1] });
+    } else if (match[2] !== undefined) {
+      nodes.push({ type: "code", text: match[2] });
+    } else if (match[3] !== undefined && match[4] !== undefined && SAFE_HREF.test(match[4])) {
+      nodes.push({ type: "link", text: match[3], href: match[4] });
+    } else {
+      nodes.push({ type: "text", text: match[0] });
+    }
+    last = start + match[0].length;
+  }
+  if (last < text.length) nodes.push({ type: "text", text: text.slice(last) });
+  return nodes;
+}
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+
+function isTableSeparator(line: string): boolean {
+  const cells = splitTableRow(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
+export function parseLegalMarkdown(raw: string): LegalDocument {
+  const cleaned = raw.replace(/\r\n/g, "\n").replace(HTML_COMMENT_RE, "");
+  const lines = cleaned.split("\n");
+  let title = "";
+  let effectiveDate: string | null = null;
+  const blocks: LegalBlock[] = [];
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) { i++; continue; }
+
+    if (line.startsWith("# ") && !title) {
+      title = line.slice(2).trim().replace(DRAFT_TITLE_SUFFIX, "").trim();
+      i++;
+      continue;
+    }
+
+    if (line.startsWith(">")) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith(">")) {
+        quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
+        i++;
+      }
+      for (const q of quoteLines) {
+        if (!q || OWNER_BANNER_LINE.test(q)) continue;
+        if (EFFECTIVE_DATE_LINE.test(q)) {
+          effectiveDate = q;
+        } else {
+          blocks.push({ type: "paragraph", inlines: parseInline(q) });
+        }
+      }
+      continue;
+    }
+
+    if (line.startsWith("## ")) {
+      blocks.push({ type: "heading", level: 2, text: line.slice(3).trim() });
+      i++;
+      continue;
+    }
+
+    if (line.startsWith("### ")) {
+      blocks.push({ type: "heading", level: 3, text: line.slice(4).trim() });
+      i++;
+      continue;
+    }
+
+    if (line.startsWith("- ")) {
+      const items: InlineNode[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("- ")) {
+        items.push(parseInline(lines[i].trim().slice(2).trim()));
+        i++;
+      }
+      blocks.push({ type: "list", items });
+      continue;
+    }
+
+    if (line.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const headers = splitTableRow(line).map(parseInline);
+      i += 2;
+      const rows: InlineNode[][][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(splitTableRow(lines[i]).map(parseInline));
+        i++;
+      }
+      blocks.push({ type: "table", headers, rows });
+      continue;
+    }
+
+    const paraLines: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !lines[i].trim().startsWith("#") &&
+      !lines[i].trim().startsWith(">") &&
+      !lines[i].trim().startsWith("- ") &&
+      !(lines[i].trim().startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
+    ) {
+      paraLines.push(lines[i].trim());
+      i++;
+    }
+    if (paraLines.length > 0) {
+      blocks.push({ type: "paragraph", inlines: parseInline(paraLines.join(" ")) });
+    }
+  }
+
+  return { title, effectiveDate, blocks };
+}
+
+export function loadLegalDocument(kind: LegalDocKind, lang: Lang): LegalDocument {
+  return parseLegalMarkdown(readLegalSource(kind, lang));
+}
+
+export function findLegalGaps(markdown: string, file: string): LegalGap[] {
+  const gaps: LegalGap[] = [];
+  const normalized = markdown.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  let section = "顶部";
+
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
+    const lineNo = idx + 1;
+    const heading = /^##\s+(.+)$/.exec(line.trim());
+    if (heading) section = heading[1].trim();
+
+    for (const m of line.matchAll(HTML_COMMENT_RE)) {
+      gaps.push({ file, line: lineNo, section, kind: "owner-note", match: m[0] });
+    }
+    for (const m of line.matchAll(PLACEHOLDER_RE)) {
+      gaps.push({ file, line: lineNo, section, kind: "placeholder", match: m[0] });
+    }
+
+    const withoutBrackets = line.replace(PLACEHOLDER_RE, " ").replace(HTML_COMMENT_RE, " ");
+    for (const m of withoutBrackets.matchAll(DRAFT_NOTE_RE)) {
+      gaps.push({ file, line: lineNo, section, kind: "draft-note", match: m[0] });
+    }
+    for (const m of withoutBrackets.matchAll(UNFILLED_MARKER_RE)) {
+      gaps.push({ file, line: lineNo, section, kind: "unfilled-marker", match: m[0] });
+    }
+  }
+
+  return gaps;
+}
+
+export function findAllLegalGaps(): LegalGap[] {
+  return LEGAL_DOCS.flatMap((kind) =>
+    LEGAL_LANGS.flatMap((lang) => {
+      const file = `docs/legal/${legalFileName(kind, lang)}`;
+      return findLegalGaps(readLegalSource(kind, lang), file);
+    }),
+  );
+}
+
+export function formatLegalGaps(gaps: LegalGap[]): string {
+  const lines = gaps.map((g) => `- ${g.file}:${g.line} [${g.section}] (${g.kind}): ${g.match}`);
+  return `Found ${gaps.length} unfilled legal placeholder(s) or draft note(s):\n${lines.join("\n")}`;
+}

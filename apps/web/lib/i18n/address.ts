@@ -5,7 +5,7 @@ import type { Lang } from "./core";
 /** Request header with the language an address stands for: proxy.ts sets it, getLang() reads it. */
 export const LANG_HEADER = "x-webdeck-address-lang";
 
-const PUBLIC = /^\/(?:guides\/[^/]+)?$/;
+const PUBLIC = /^\/(?:guides\/[^/]+|privacy|terms)?$/;
 
 /** Where a public page is in `lang`; null for a page that has no address of its own per language. */
 export function addressIn(lang: Lang, path: string): string | null {

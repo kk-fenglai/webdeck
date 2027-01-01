@@ -113,6 +113,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </>
           )}
         </div>
+        <footer className="mt-10 flex items-center justify-center gap-5 text-xs text-muted">
+          <Link href="/privacy" className="link">{t("隐私政策")}</Link>
+          <Link href="/terms" className="link">{t("使用条款")}</Link>
+        </footer>
       </div>
     </main>
   );

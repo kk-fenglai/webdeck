@@ -36,6 +36,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/decks/*/pdf": ["@sparticuz/chromium", "playwright-core", "@fontsource-variable/noto-sans-sc", "@fontsource-variable/noto-serif-sc"]
       .map((name) => `../../node_modules/${name}/**`),
+    "/privacy": ["../../docs/legal/privacy.*.md"],
+    "/terms": ["../../docs/legal/terms.*.md"],
   },
   turbopack: {
     rules: {
