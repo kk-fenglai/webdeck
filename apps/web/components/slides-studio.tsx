@@ -434,6 +434,7 @@ export function SlidesStudio(props: StudioProps) {
     lock,
     messages,
     fire: (item) => send(item.message, item.attachments, item.slideIndex, undefined, item.id),
+    onConfirmedArrived: () => { void refreshLock(); router.refresh(); },
   });
   onStopRef.current = queue.onTurnFailedOrStopped;
 
@@ -496,7 +497,11 @@ export function SlidesStudio(props: StudioProps) {
         return { accepted: false, reason: why };
       }
       if (!res.ok || !res.body) {
-        const why = res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status });
+        const why = res.status === 403
+          ? msg("turn.forbidden")
+          : res.status === 400 && slideIndex !== null
+            ? msg("slides.changed")
+            : msg("turn.request", { status: res.status });
         outcome = queuedId ? "rejected" : "failed";
         if (turnStop.onChatRejected(entry)) return { accepted: false, reason: why };
         if (queuedId) {
@@ -585,7 +590,7 @@ export function SlidesStudio(props: StudioProps) {
         if (queuedId) {
           outcome = "rejected";
           setMessages(before);
-          return { accepted: false, reason: why, superseded: queue.isSuperseded(queuedId) };
+          return { accepted: false, reason: why, uncertain: true, superseded: queue.isSuperseded(queuedId) };
         }
         setTurnError(why);
         return { accepted: false, reason: why };
@@ -640,6 +645,18 @@ export function SlidesStudio(props: StudioProps) {
     void send(message, ready, current);
     request.setText("");
     sources.sent();
+  };
+
+  const putBackQueued = () => {
+    const item = queue.queued;
+    if (!item) return;
+    queue.remove();
+    request.back(item.message);
+    const kept = sources.still(item.attachments);
+    if (kept.length) setAttachments((now) => mergeAttachments(now, kept));
+    if (item.slideIndex !== null) {
+      setSelected(item.slideIndex < slides.length ? item.slideIndex : null);
+    }
   };
 
   const remove = () => deleteProject({ t, lang, question: t("删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？"), run: () => deleteReport(deck.id) });
@@ -887,7 +904,7 @@ export function SlidesStudio(props: StudioProps) {
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
         selectedLabel={current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : heldBy} onClearSelected={current !== null ? () => setSelected(null) : undefined}
         onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")}
-        queued={<QueuedBar item={queue.queued} fullNotice={queue.fullNotice} disabled={generating || stopping || uploading} onSend={queue.sendNow} onRemove={queue.remove} />} />
+        queued={<QueuedBar item={queue.queued} fullNotice={queue.fullNotice} disabled={generating || stopping || uploading} onSend={queue.sendNow} onPutBack={putBackQueued} onRemove={queue.remove} />} />
     </div>
   );
 

@@ -31,6 +31,8 @@ export type QueuedMessage = {
   reason?: Message | null;
   /** Set while a tab is actively sending POST /chat for this queued item. */
   inFlight?: QueuedInFlight | null;
+  /** Set when a prior POST /chat dropped before SSE `turn` arrived; manual retry must probe server first. */
+  uncertain?: { afterMessageId: string | null } | null;
   createdAt: number;
 };
 
@@ -70,6 +72,10 @@ export function parseQueued(value: unknown): QueuedMessage | null {
           startedAt: rawInFlight.startedAt,
         }
       : null;
+  const rawUncertain = v.uncertain && typeof v.uncertain === "object" ? (v.uncertain as { afterMessageId?: unknown }) : null;
+  const uncertain: { afterMessageId: string | null } | null = rawUncertain
+    ? { afterMessageId: typeof rawUncertain.afterMessageId === "string" ? rawUncertain.afterMessageId : null }
+    : null;
   return {
     id: v.id,
     message: v.message,
@@ -81,25 +87,35 @@ export function parseQueued(value: unknown): QueuedMessage | null {
     baseUserCount,
     ...(reason ? { reason } : {}),
     ...(inFlight ? { inFlight } : {}),
+    ...(uncertain ? { uncertain } : {}),
     createdAt: typeof v.createdAt === "number" && Number.isFinite(v.createdAt) ? v.createdAt : 0,
   };
 }
 
-export function readQueued(store: () => Store, userId: string, deckId: string): QueuedMessage | null {
+export function readQueuedResult(store: () => Store, userId: string, deckId: string): { ok: true; item: QueuedMessage | null } | { ok: false } {
   try {
     const raw = store().getItem(queuedKey(userId, deckId));
-    return raw === null ? null : parseQueued(JSON.parse(raw));
+    return { ok: true, item: raw === null ? null : parseQueued(JSON.parse(raw)) };
   } catch {
-    return null;
+    return { ok: false };
   }
+}
+
+export function readQueued(store: () => Store, userId: string, deckId: string): QueuedMessage | null {
+  const res = readQueuedResult(store, userId, deckId);
+  return res.ok ? res.item : null;
 }
 
 export function writeQueued(store: () => Store, userId: string, deckId: string, item: QueuedMessage | null): boolean {
   const key = queuedKey(userId, deckId);
   try {
-    if (item === null) store().removeItem(key);
-    else store().setItem(key, JSON.stringify(item));
-    return true;
+    if (item === null) {
+      store().removeItem(key);
+      return true;
+    }
+    const serialized = JSON.stringify(item);
+    store().setItem(key, serialized);
+    return store().getItem(key) === serialized;
   } catch {
     try { store().removeItem(key); } catch { /* storage unavailable */ }
     return false;
@@ -122,9 +138,11 @@ export function readQueuedClaim(store: () => Store, userId: string, deckId: stri
  * Best-effort cross-tab claim so two tabs on the same project do not both fire the same queued item.
  * The server's atomic lock provides the hard guarantee if two tabs still race within the same millisecond.
  */
-export function tryClaimQueued(store: () => Store, userId: string, deckId: string, id: string, tabId: string, now = Date.now()): boolean {
-  const current = readQueued(store, userId, deckId);
-  if (!current || current.id !== id) return false;
+export function tryClaimQueued(store: () => Store, userId: string, deckId: string, id: string, tabId: string, now = Date.now(), inMemoryOnly = false): boolean {
+  if (!inMemoryOnly) {
+    const res = readQueuedResult(store, userId, deckId);
+    if (res.ok && (!res.item || res.item.id !== id)) return false;
+  }
   const claim = readQueuedClaim(store, userId, deckId);
   if (claim && claim.id === id && claim.tabId !== tabId && now - claim.claimedAt < QUEUED_CLAIM_TTL_MS) return false;
   try {
@@ -177,11 +195,15 @@ export function priorTurnOutcome(messages: MinimalMessage[], item: QueuedMessage
   if (item.waitForMessageId) {
     const idx = messages.findIndex((m) => m.id === item.waitForMessageId);
     if (idx === -1) return "stopped";
-    return messages.slice(idx + 1).some((m) => m.role === "assistant") ? "succeeded" : "failed";
+    return messages[idx + 1]?.role === "assistant" ? "succeeded" : "failed";
   }
-  const userCount = messages.filter((m) => m.role === "user").length;
-  if (userCount > item.baseUserCount) {
-    return messages.at(-1)?.role === "assistant" ? "succeeded" : "failed";
+  let seenUsers = 0;
+  for (let i = 0; i < messages.length; i++) {
+    if (messages[i].role !== "user") continue;
+    if (seenUsers === item.baseUserCount) {
+      return messages[i + 1]?.role === "assistant" ? "succeeded" : "failed";
+    }
+    seenUsers++;
   }
   return "unknown";
 }

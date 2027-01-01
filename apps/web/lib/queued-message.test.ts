@@ -76,6 +76,30 @@ test("priorTurnOutcome distinguishes succeeded (saved/answered), failed, and sto
   );
   assert.equal(priorTurnOutcome([{ id: "m1", role: "user", content: "Turn 1" }], item), "failed");
   assert.equal(priorTurnOutcome([], item), "stopped");
+  // Review #4: after Turn 1 fails, a colleague/another tab succeeds on Turn 2 -> Turn 1 must STILL be "failed"
+  assert.equal(
+    priorTurnOutcome(
+      [
+        { id: "m1", role: "user", content: "Turn 1" },
+        { id: "m2", role: "user", content: "Colleague Turn 2" },
+        { id: "a2", role: "assistant", content: "Colleague Answer" },
+      ],
+      item,
+    ),
+    "failed",
+  );
+  // Same when waitForMessageId was not captured yet (fallback by baseUserCount)
+  assert.equal(
+    priorTurnOutcome(
+      [
+        { id: "m1", role: "user", content: "Turn 1" },
+        { id: "m2", role: "user", content: "Colleague Turn 2" },
+        { id: "a2", role: "assistant", content: "Colleague Answer" },
+      ],
+      sample({ waitForMessageId: null, baseUserCount: 0 }),
+    ),
+    "failed",
+  );
 });
 
 test("queuedAlreadyArrived detects a message sent before reload or by another tab", () => {

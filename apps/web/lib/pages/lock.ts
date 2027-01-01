@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, gt, gte, ne, or, isNull, lte } from "drizzle-orm";
 import { deckMessages, decks, deckSources, knowledgeFiles, users } from "@/lib/db/schema";
 import { msg, type Message } from "@/lib/i18n/errors";
@@ -36,7 +37,7 @@ export type StopLockResult =
  * whether a queried `messageId` saved, failed, or was stopped.
  * `changedAt` is when the page was last changed by anyone, for a studio to tell that it shows an older one.
  */
-export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; token?: string; messageId?: string; turnStatus?: TurnStatus; versionId: string | null; changedAt?: string };
+export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; token?: string; messageId?: string; turnStatus?: TurnStatus; arrived?: boolean; versionId: string | null; changedAt?: string };
 
 export function lockState(row: { lockedBy: string | null; lockedUntil: Date | null }, me: string, now: Date): LockState {
   if (!row.lockedBy || !row.lockedUntil || row.lockedUntil <= now) return "free";
@@ -118,7 +119,42 @@ export async function turnStatusOf(deckId: string, messageId: string, exec?: DbE
     .where(and(eq(deckMessages.deckId, deckId), gte(deckMessages.createdAt, userMsg.createdAt)))
     .orderBy(asc(deckMessages.createdAt));
   const idx = rows.findIndex((r) => r.id === userMsg.id);
-  return idx !== -1 && rows.slice(idx + 1).some((r) => r.role === "assistant") ? "saved" : "failed";
+  return idx !== -1 && rows[idx + 1]?.role === "assistant" ? "saved" : "failed";
+}
+
+/**
+ * Checks whether `userId` already stored a user message matching `contentSha256` on `deckId` after `afterMessageId`
+ * (when provided and still present). Used to avoid duplicate sends after a network drop before SSE `turn`.
+ */
+export async function messageArrivedAfter(
+  deckId: string,
+  userId: string,
+  afterMessageId: string | null,
+  contentSha256: string,
+): Promise<boolean> {
+  const db = await getDb();
+  let afterTime: Date | null = null;
+  if (afterMessageId) {
+    const [anchor] = await db
+      .select({ createdAt: deckMessages.createdAt })
+      .from(deckMessages)
+      .where(and(eq(deckMessages.id, afterMessageId), eq(deckMessages.deckId, deckId)))
+      .limit(1);
+    afterTime = anchor?.createdAt ?? null;
+  }
+  const rows = await db
+    .select({ id: deckMessages.id, content: deckMessages.content })
+    .from(deckMessages)
+    .where(and(
+      eq(deckMessages.deckId, deckId),
+      eq(deckMessages.userId, userId),
+      eq(deckMessages.role, "user"),
+      ...(afterTime ? [gte(deckMessages.createdAt, afterTime)] : []),
+    ))
+    .orderBy(desc(deckMessages.createdAt))
+    .limit(20);
+  const needle = contentSha256.toLowerCase();
+  return rows.some((r) => r.id !== afterMessageId && createHash("sha256").update(r.content).digest("hex") === needle);
 }
 
 /** The running turn's stored user message id when `userId` holds `token`, or undefined if not yet inserted. */

@@ -75,6 +75,7 @@ export const REPORTS: Record<string, string> = {
   未能停止: "Couldn't stop",
   取消排队: "Remove queued message",
   立即发送: "Send now",
+  放回输入框: "Put back in input",
   "最多排 1 句，请先等这条发出或点 × 去掉。": "Only 1 message can be queued. Wait for it to send or click × to remove it.",
   "AI 正在写": "The AI is writing",
   写好后会自动显示在这里: "The result appears here when it is done",

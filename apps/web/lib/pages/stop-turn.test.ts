@@ -489,3 +489,15 @@ test("stopLock with messageId directly reports turnStatus: saved (after saveRepl
   assert.equal(afterFail.status, "already_free");
   assert.equal(afterFail.turnStatus, "failed", "server must directly report turnStatus=failed when user message has no assistant reply");
 });
+
+test("turnStatusOf returns failed (not saved) when another user/turn succeeds after a failed turn", async () => {
+  const { turnStatusOf } = await import("./lock");
+  const deck = await makeDeck("page");
+  const [m1] = await db.insert(deckMessages).values({ deckId: deck.id, userId: u1, role: "user", content: "Failed Turn 1", attachments: [] }).returning();
+  await new Promise((r) => setTimeout(r, 20));
+  await db.insert(deckMessages).values({ deckId: deck.id, userId: u2, role: "user", content: "Colleague Turn 2", attachments: [] });
+  await new Promise((r) => setTimeout(r, 20));
+  await db.insert(deckMessages).values({ deckId: deck.id, userId: u2, role: "assistant", content: "Colleague reply", attachments: [] });
+
+  assert.equal(await turnStatusOf(deck.id, m1.id), "failed", "a later turn's assistant reply must not mark an earlier failed turn as saved");
+});

@@ -152,6 +152,7 @@ export function PageStudio(props: PageStudioProps) {
     lock,
     messages,
     fire: (item) => send(item.message, item.attachments, undefined, item.id),
+    onConfirmedArrived: () => { void refreshLock(); router.refresh(); },
   });
   onStopRef.current = queue.onTurnFailedOrStopped;
 
@@ -280,7 +281,7 @@ export function PageStudio(props: PageStudioProps) {
         if (queuedId) {
           outcome = "rejected";
           setMessages(before);
-          return { accepted: false, reason: why, superseded: queue.isSuperseded(queuedId) };
+          return { accepted: false, reason: why, uncertain: true, superseded: queue.isSuperseded(queuedId) };
         }
         setTurnError(why);
         return { accepted: false, reason: why };
@@ -324,6 +325,15 @@ export function PageStudio(props: PageStudioProps) {
     void send(message, ready);
     request.setText("");
     sources.sent();
+  };
+
+  const putBackQueued = () => {
+    const item = queue.queued;
+    if (!item) return;
+    queue.remove();
+    request.back(item.message);
+    const kept = sources.still(item.attachments);
+    if (kept.length) setAttachments((now) => mergeAttachments(now, kept));
   };
 
   const remove = () => deleteProject({ t, lang, question: t("删除后无法恢复，对外链接也会失效。确定删除这个页面？"), run: () => deletePage(deck.id) });
@@ -419,7 +429,7 @@ export function PageStudio(props: PageStudioProps) {
       <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} onStop={canStop ? () => void stopTurn() : undefined} stopping={stopping} disabled={!canEdit || asking !== null} busy={generating || heldBy !== null} canQueue uploading={uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
         selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")}
-        queued={<QueuedBar item={queue.queued} fullNotice={queue.fullNotice} disabled={generating || heldBy !== null || stopping || uploading} onSend={queue.sendNow} onRemove={queue.remove} />} />
+        queued={<QueuedBar item={queue.queued} fullNotice={queue.fullNotice} disabled={generating || heldBy !== null || stopping || uploading} onSend={queue.sendNow} onPutBack={putBackQueued} onRemove={queue.remove} />} />
     </div>
   );
 

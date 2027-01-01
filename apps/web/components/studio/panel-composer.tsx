@@ -49,7 +49,7 @@ export function PanelComposer({ value, onChange, onSubmit, onStop, stopping = fa
           )}
           {onStop && (
             <button key="stop" type="button" onClick={(e) => { e.preventDefault(); onStop(); }} disabled={stopping} aria-label={t(stopping ? "正在停止" : "停止")}
-              className="ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line bg-background px-2.5 text-xs font-medium text-text hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45">
+              className="ml-auto inline-flex h-10 shrink-0 touch-manipulation items-center gap-1.5 rounded-full border border-line bg-background px-3.5 text-xs font-medium text-text hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 sm:h-8 sm:px-2.5">
               {stopping ? <Loader2 size={12} className="animate-spin" /> : <Square size={11} fill="currentColor" />}
               <span>{t(stopping ? "正在停止" : "停止")}</span>
             </button>

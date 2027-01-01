@@ -577,4 +577,336 @@ for (const kind of ["page", "slides"] as const) {
       globalThis.fetch = origFetch;
     }
   });
+
+  // --- Review #1: After reload / in a second tab, polling discovers lock mine -> free while router.refresh() updates messages ---
+  test(`${kind}: Review #1a — reload/2nd tab with waitForMessageId: router.refresh() arriving mid-check must NOT cancel auto-send`, async () => {
+    const token = "2026-12-31T10:05:00.000Z";
+    const tab = await openTab(kind, {
+      ...has(kind),
+      messages: [{ id: "m1", role: "user", content: "Turn 1", slideIndex: null, attachments: [] }],
+      lock: { ...mineLock(kind, token), changedAt: "2026-12-31T10:00:00.000Z" },
+    }, { lang: "zh" });
+
+    // Seed queued item with waitForMessageId: "m1" while lock is mine (reloaded tab or 2nd tab)
+    await tab.does(() => {
+      window.localStorage.setItem("webdeck:queued:u1:d1", JSON.stringify({
+        id: "q-poll-1a",
+        message: "刷新后等锁释放再发",
+        attachments: [],
+        slideIndex: null,
+        mode: "auto",
+        waitForMessageId: "m1",
+        waitForToken: token,
+        baseUserCount: 0,
+        createdAt: Date.now(),
+      }));
+    });
+    await tab.reload();
+
+    let lockPollCount = 0;
+    let chatCalls = 0;
+    const bodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      if (u.includes("/lock") && (!init?.method || init.method === "GET")) {
+        if (u.includes("messageId=m1")) {
+          // Simulate router.refresh() updating messages while GET /lock?messageId=m1 is still in flight
+          await new Promise((r) => setTimeout(r, 60));
+          return Response.json({ state: "free", versionId: kind === "page" ? "v2" : null, changedAt: "2026-12-31T10:01:00.000Z", turnStatus: "saved" });
+        }
+        lockPollCount += 1;
+        if (lockPollCount === 1) {
+          return Response.json({ state: "free", versionId: kind === "page" ? "v1" : null, changedAt: "2026-12-31T10:00:00.000Z" });
+        }
+        return Response.json({ state: "free", versionId: kind === "page" ? "v2" : null, changedAt: "2026-12-31T10:01:00.000Z" });
+      }
+      if (u.includes("/chat") && init?.method === "POST") {
+        chatCalls += 1;
+        bodies.push(JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>);
+        return new Response(
+          [
+            `event: turn\ndata: ${JSON.stringify({ messageId: "m2", token: "2026-12-31T10:06:00.000Z" })}\n\n`,
+            `event: reply\ndata: ${JSON.stringify({ text: "Done 2" })}\n\n`,
+            `event: done\ndata: ${JSON.stringify(doneData(kind, "v3"))}\n\n`,
+          ].join(""),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }
+      return origFetch(url, init);
+    }) as typeof fetch;
+
+    try {
+      // 1st poll: lock transitions mine -> free while messages are still stale, starting GET /lock?messageId=m1
+      await tab.does(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      // 15ms later (while ?messageId=m1 is still in flight), 2nd poll sees new changedAt -> router.refresh() updates messages
+      await new Promise((r) => setTimeout(r, 15));
+      tab.project.messages = [
+        { id: "m1", role: "user", content: "Turn 1", slideIndex: null, attachments: [] },
+        { id: "a1", role: "assistant", content: "Done 1", slideIndex: null, attachments: [] },
+      ];
+      tab.project.changedAt = "2026-12-31T10:01:00.000Z";
+      tab.project.lock = { state: "free", versionId: kind === "page" ? "v2" : null, changedAt: "2026-12-31T10:01:00.000Z" };
+      await tab.does(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await new Promise((r) => setTimeout(r, 120));
+      assert.equal(chatCalls, 1, "queued message must auto-send once even when router.refresh() updates messages mid-check");
+      assert.equal(bodies[0]?.message, "刷新后等锁释放再发");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test(`${kind}: Review #1b — 2nd tab with waitForMessageId=null: lock frees before router.refresh() updates messages, must auto-send once messages arrive`, async () => {
+    const token = "2026-12-31T10:05:00.000Z";
+    const tab = await openTab(kind, {
+      ...has(kind),
+      messages: [],
+      lock: { ...mineLock(kind, token), changedAt: "2026-12-31T10:00:00.000Z" },
+    }, { lang: "zh" });
+
+    // Queue directly in Tab 2 where lock is mine (no waitForMessageId yet)
+    await tab.type("第二标签页排队句");
+    await tab.send();
+    assert.ok(tab.text().includes("第二标签页排队句"));
+
+    let chatCalls = 0;
+    const bodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      if (u.includes("/lock") && (!init?.method || init.method === "GET")) {
+        // Server has committed Turn 1 and released the lock; router.refresh() will read the updated project.messages
+        tab.project.messages = [
+          { id: "m1", role: "user", content: "Turn 1", slideIndex: null, attachments: [] },
+          { id: "a1", role: "assistant", content: "Done 1", slideIndex: null, attachments: [] },
+        ];
+        tab.project.changedAt = "2026-12-31T10:01:00.000Z";
+        tab.project.lock = { state: "free", versionId: kind === "page" ? "v2" : null, changedAt: "2026-12-31T10:01:00.000Z" };
+        return Response.json({ state: "free", versionId: kind === "page" ? "v2" : null, changedAt: "2026-12-31T10:01:00.000Z" });
+      }
+      if (u.includes("/chat") && init?.method === "POST") {
+        chatCalls += 1;
+        bodies.push(JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>);
+        return new Response(
+          [
+            `event: turn\ndata: ${JSON.stringify({ messageId: "m2", token: "2026-12-31T10:06:00.000Z" })}\n\n`,
+            `event: reply\ndata: ${JSON.stringify({ text: "Done 2" })}\n\n`,
+            `event: done\ndata: ${JSON.stringify(doneData(kind, "v3"))}\n\n`,
+          ].join(""),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }
+      return origFetch(url, init);
+    }) as typeof fetch;
+
+    try {
+      // Lock transitions mine -> free and triggers router.refresh() to deliver Turn 1's messages
+      await tab.does(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await new Promise((r) => setTimeout(r, 80));
+
+      assert.equal(chatCalls, 1, "queued message must auto-send once refreshed messages confirm Turn 1 succeeded");
+      assert.equal(bodies[0]?.message, "第二标签页排队句");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  // --- Review #2: Browser denies localStorage (or quota full) ---
+  test(`${kind}: Review #2 — when localStorage is unavailable, queueing, max-1, auto-send, manual send, and cancel still work in-tab`, async () => {
+    const tab = await openTab(kind, has(kind), { lang: "zh", storage: false });
+    const sse1 = sseStream();
+    const sse2 = sseStream();
+    const bodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      if (u.includes("/chat") && init?.method === "POST") {
+        bodies.push(JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>);
+        if (bodies.length === 1) return sse1.response;
+        if (bodies.length === 2) return sse2.response;
+        return new Response(
+          [
+            `event: turn\ndata: ${JSON.stringify({ messageId: "m3", token: "2026-12-31T10:07:00.000Z" })}\n\n`,
+            `event: reply\ndata: ${JSON.stringify({ text: "Done 3" })}\n\n`,
+            `event: done\ndata: ${JSON.stringify(doneData(kind, "v4"))}\n\n`,
+          ].join(""),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }
+      return origFetch(url, init);
+    }) as typeof fetch;
+
+    try {
+      await tab.type("Turn 1");
+      await tab.send();
+
+      // Queue 1st message while storage is denied
+      await tab.type("内存排队一");
+      await tab.send();
+      assert.ok(tab.text().includes("内存排队一"), "queued message must appear even without localStorage");
+
+      // Queue 2nd message -> must explain why and NOT overwrite 1st
+      await tab.type("第二句不能覆盖");
+      await tab.send();
+      assert.ok(tab.text().includes("最多排 1 句"), "max-1 notice must appear without localStorage");
+      assert.ok(tab.text().includes("内存排队一"), "1st queued message must not be overwritten");
+      assert.equal(tab.box(), "第二句不能覆盖", "2nd typed text must stay in box");
+      await tab.type("");
+
+      // Finish Turn 1 -> queued message must auto-send!
+      await tab.does(() => {
+        sse1.send("reply", { text: "Done 1" });
+        sse1.send("done", doneData(kind, "v2"));
+        sse1.close();
+      });
+      assert.equal(bodies.length, 2, "queued message must auto-send when localStorage is unavailable");
+      assert.equal(bodies[1]?.message, "内存排队一");
+
+      // Turn 2 receives SSE `turn` so the queued slot clears, then queue another, fail Turn 2, and click manual "立即发送"
+      await tab.does(() => {
+        sse2.send("turn", { messageId: "m2", token: "2026-12-31T10:06:00.000Z" });
+      });
+      await tab.type("失败后手动发");
+      await tab.send();
+      await tab.does(() => {
+        sse2.send("error", { message: { code: "unknown" } });
+        sse2.close();
+      });
+      assert.equal(bodies.length, 2, "must not auto-send after failure");
+      await tab.press("立即发送");
+      assert.equal(bodies.length, 3, "manual send button must work when localStorage is unavailable");
+      assert.equal(bodies[2]?.message, "失败后手动发");
+    } finally {
+      try { sse1.close(); } catch {}
+      try { sse2.close(); } catch {}
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  // --- Review #3: Attachment deleted or selected slide gone while queued -> user can put back into composer without overwriting typed draft ---
+  test(`${kind}: Review #3 — removed attachment (409 source.gone) keeps queued text editable via put-back without overwriting draft`, async () => {
+    const tab = await openTab(kind, { ...has(kind), files: { "f-a.pdf": "a.pdf" } }, { lang: "zh" });
+    const sse1 = sseStream();
+    let chatCalls = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      if (u.includes("/chat") && init?.method === "POST") {
+        chatCalls += 1;
+        if (chatCalls === 1) return sse1.response;
+        return Response.json({ error: { code: "source.gone" }, gone: ["f-a.pdf"] }, { status: 409 });
+      }
+      return origFetch(url, init);
+    }) as typeof fetch;
+
+    try {
+      await tab.type("Turn 1");
+      await tab.send();
+      await tab.attach("a.pdf");
+      await tab.uploaded();
+      await tab.type("带附件的排队句");
+      await tab.send();
+
+      // User starts typing another draft in composer before Turn 1 finishes
+      await tab.type("正在打的新草稿");
+
+      await tab.does(() => {
+        sse1.send("reply", { text: "Done 1" });
+        sse1.send("done", doneData(kind, "v2"));
+        sse1.close();
+      });
+
+      assert.equal(chatCalls, 2, "auto-send attempted once and got 409 source.gone");
+      assert.ok(tab.text().includes("带附件的排队句"), "queued text must stay visible");
+      // Put back into composer without overwriting draft
+      await tab.press("放回输入框");
+      const val = tab.box();
+      assert.ok(val.includes("带附件的排队句"), "queued text must be restored into composer");
+      assert.ok(val.includes("正在打的新草稿"), "currently typed draft must NOT be overwritten");
+    } finally {
+      try { sse1.close(); } catch {}
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  // --- Review #5: Network drops after server stored POST /chat but before SSE `turn` -> clicking "立即发送" verifies server first and does NOT double-send ---
+  test(`${kind}: Review #5 — network drop before SSE turn checks server on manual retry and avoids duplicate send`, async () => {
+    const tab = await openTab(kind, has(kind), { lang: "zh" });
+    const sse1 = sseStream();
+    let chatCalls = 0;
+    let probeCalls = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      if (u.includes("/chat") && init?.method === "POST") {
+        chatCalls += 1;
+        if (chatCalls === 1) return sse1.response;
+        // Simulate: request reached server and was stored, then connection dropped before SSE `turn` event arrived
+        throw new TypeError("Failed to fetch");
+      }
+      if (u.includes("/lock") && u.includes("sha=") && (!init?.method || init.method === "GET")) {
+        probeCalls += 1;
+        return Response.json({ state: "free", versionId: kind === "page" ? "v3" : null, changedAt: "2026-12-31T10:02:00.000Z", arrived: true });
+      }
+      return origFetch(url, init);
+    }) as typeof fetch;
+
+    try {
+      await tab.type("Turn 1");
+      await tab.send();
+      await tab.type("断网但已到达服务端的消息");
+      await tab.send();
+
+      await tab.does(() => {
+        sse1.send("reply", { text: "Done 1" });
+        sse1.send("done", doneData(kind, "v2"));
+        sse1.close();
+      });
+
+      assert.equal(chatCalls, 2, "auto-send attempted once and dropped");
+      assert.ok(tab.text().includes("断网但已到达服务端的消息"), "queued message stays visible after network drop");
+
+      // User clicks "立即发送": must probe server first, see arrived=true, clear queue, and NOT send a 3rd POST /chat!
+      await tab.press("立即发送");
+      assert.equal(probeCalls, 1, "must probe server before retrying an uncertain network-dropped send");
+      assert.equal(chatCalls, 2, "must NOT send a duplicate POST /chat when server confirms message already arrived");
+      assert.ok(!tab.text().includes("断网但已到达服务端的消息"), "queued bar clears once confirmed arrived");
+    } finally {
+      try { sse1.close(); } catch {}
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  // --- Review #6: Mobile touch targets for Stop and QueuedBar buttons are >= 40px (h-10 / size-10) ---
+  test(`${kind}: Review #6 — Stop button and QueuedBar action buttons have >= 40px mobile touch targets`, async () => {
+    const tab = await openTab(kind, has(kind), { lang: "zh" });
+    const sse1 = sseStream();
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      if (u.includes("/chat") && init?.method === "POST") return sse1.response;
+      return origFetch(url, init);
+    }) as typeof fetch;
+
+    try {
+      await tab.type("Turn 1");
+      await tab.send();
+      await tab.type("触控目标测试");
+      await tab.send();
+
+      const stopClass = String(tab.attr("停止", "className") ?? "");
+      const cancelClass = String(tab.attr("取消排队", "className") ?? "");
+      assert.ok(/\bh-10\b|\bh-11\b|\bmin-h-10\b|\bmin-h-11\b/.test(stopClass), `Stop button must be >=40px on mobile, got: ${stopClass}`);
+      assert.ok(/\bsize-10\b|\bsize-11\b/.test(cancelClass), `Cancel button must be >=40px on mobile, got: ${cancelClass}`);
+    } finally {
+      try { sse1.close(); } catch {}
+      globalThis.fetch = origFetch;
+    }
+  });
 }
