@@ -16,6 +16,7 @@ import { AskInternal, InternalNotes, useInternalColumns } from "@/components/stu
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import { LeftFiles, useRequest } from "@/components/studio/use-request";
 import { useStudioAddress } from "@/components/studio/use-studio-address";
+import { QueuedBar, useQueuedMessage, type QueuedSendResult } from "@/components/studio/use-queued-message";
 import { mergeAttachments, useTurnStop } from "@/components/studio/use-turn-stop";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { deleteProject } from "@/components/studio/delete-project";
@@ -91,6 +92,8 @@ export function PageStudio(props: PageStudioProps) {
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
   const { files, attachments, setAttachments, upload, uploading, ready } = sources;
   const abort = useRef<AbortController | null>(null);
+  const unmounted = useRef(false);
+  const runningMeta = useRef<{ messageId: string | null; token: string | null }>({ messageId: null, token: null });
   const box = useRef<HTMLTextAreaElement>(null);
   const generating = turn !== null;
   const request = useRequest({ deckId: deck.id, userId: props.me, canEdit, messages, sources });
@@ -113,6 +116,7 @@ export function PageStudio(props: PageStudioProps) {
     },
   });
 
+  const onStopRef = useRef<() => void>(() => {});
   const turnStop = useTurnStop({
     kind: "page",
     deckId: deck.id,
@@ -134,20 +138,33 @@ export function PageStudio(props: PageStudioProps) {
     restoreAttachments: (restored) => setAttachments((now) => mergeAttachments(now, restored)),
     chatAbort: abort,
     refresh: () => router.refresh(),
+    onStopped: () => onStopRef.current(),
   });
   const { stoppedNotice, stopFailed, stopTurn } = turnStop;
 
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => () => { unmounted.current = true; abort.current?.abort(); }, []);
 
-  async function send(message: string, sent: { id: string; name: string }[], replaceId?: string) {
+  const queue = useQueuedMessage({
+    deckId: deck.id,
+    userId: props.me,
+    canEdit,
+    ownStreaming: generating,
+    lock,
+    messages,
+    fire: (item) => send(item.message, item.attachments, undefined, item.id),
+  });
+  onStopRef.current = queue.onTurnFailedOrStopped;
+
+  async function send(message: string, sent: { id: string; name: string }[], replaceId?: string, queuedId?: string): Promise<QueuedSendResult> {
     const before = messages;
     const localId = `local-${Date.now()}`;
     // a failed message the server stored is replaced there too, so it does not come back after a reload
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
-    if (!retryOf) request.sending(message, sent);
+    if (!retryOf && !queuedId) request.sending(message, sent);
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), { id: localId, role: "user", content: message, slideIndex: null, attachments: sent }]);
     setTurn({ step: "start" });
     setTurnError(null);
+    runningMeta.current = { messageId: null, token: null };
     const entry = turnStop.beginTurn({ message, attachments: sent, before });
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
@@ -157,6 +174,7 @@ export function PageStudio(props: PageStudioProps) {
     let stored = false;
     let reply = "";
     let failure: Message | null = null;
+    let outcome: "succeeded" | "failed" | "stopped" | "disconnected" | "rejected" = "failed";
     try {
       const res = await fetch(`/api/pages/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
@@ -165,17 +183,26 @@ export function PageStudio(props: PageStudioProps) {
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
-        if (gone.length) sources.gone(gone, readMessage(error));
+        const why = readMessage(error);
+        if (gone.length) sources.gone(gone, why);
         void refreshLock();
-        if (turnStop.onChatRejected(entry)) return;
+        outcome = queuedId ? "rejected" : "failed";
+        if (turnStop.onChatRejected(entry)) return { accepted: false, reason: why };
         setMessages(before);
+        if (queuedId) return { accepted: false, reason: why, superseded: queue.isSuperseded(queuedId) };
         request.back(message);
         setAttachments((now) => mergeAttachments(now, sent));
-        return;
+        return { accepted: false, reason: why };
       }
       if (!res.ok || !res.body) {
-        if (turnStop.onChatRejected(entry)) return;
-        throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
+        const why = res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status });
+        outcome = queuedId ? "rejected" : "failed";
+        if (turnStop.onChatRejected(entry)) return { accepted: false, reason: why };
+        if (queuedId) {
+          setMessages(before);
+          return { accepted: false, reason: why, superseded: queue.isSuperseded(queuedId) };
+        }
+        throw new UserError(why);
       }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
@@ -189,28 +216,37 @@ export function PageStudio(props: PageStudioProps) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
             stored = true;
-            request.arrived(message);
+            if (queuedId) queue.acceptNow(queuedId);
+            else request.arrived(message);
+            const msgId = typeof payload.messageId === "string" ? payload.messageId : null;
+            const tok = typeof payload.token === "string" ? payload.token : null;
+            runningMeta.current = { messageId: msgId, token: tok };
+            queue.attachTurnInfo(msgId, tok);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
-            if (typeof payload.token === "string") turnStop.onTurnToken(entry, payload.token, typeof payload.messageId === "string" ? payload.messageId : undefined);
+            if (tok) turnStop.onTurnToken(entry, tok, msgId ?? undefined);
           } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
           else if (ev.event === "drawing") setTurn({ step: "drawing", done: payload.done, total: payload.total });
           else if (ev.event === "saving") setTurn({ step: "saving" });
           else if (ev.event === "reply") reply = payload.text;
           else if (ev.event === "stopped") {
             finished = true;
+            outcome = "stopped";
             turnStop.onServerStopped(entry);
           } else if (ev.event === "error") {
+            outcome = "failed";
             turnStop.onTurnTerminal();
             failure = readMessage(payload.message);
             ctrl.abort();
             throw new UserError(failure);
           } else if (ev.event === "answered") {
             finished = true;
+            outcome = "succeeded";
             turnStop.onTurnTerminal();
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [] }]);
           } else if (ev.event === "done") {
             finished = true;
+            outcome = "succeeded";
             turnStop.onTurnTerminal();
             setVersionId(payload.versionId);
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
@@ -219,20 +255,44 @@ export function PageStudio(props: PageStudioProps) {
         }
       }
       if (!finished) throw new UserError(msg("turn.connection"));
+      return { accepted: stored };
     } catch (e) {
-      if (!turnStop.isActive(entry)) return;
+      if (!turnStop.isActive(entry)) return { accepted: stored };
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) {
         setTurnError(failure);
         if (failure.code === "balance.low") router.refresh(); // the balance shown is from before
+        return { accepted: stored, reason: failure };
       }
       // If user clicked Stop before token arrived and POST /chat dropped, probe GET /lock instead of guessing.
-      else if (!ctrl.signal.aborted && turnStop.onChatConnectionLost(entry)) return;
+      else if (!ctrl.signal.aborted && turnStop.onChatConnectionLost(entry)) {
+        outcome = "disconnected";
+        return { accepted: stored };
+      }
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
-      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, ...(entry.token ? { token: entry.token } : {}), versionId });
-      else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
+      else if (stored && !ctrl.signal.aborted) {
+        outcome = "disconnected";
+        setLock({ state: "mine", elapsedMs: Date.now() - startedAt, ...(entry.token ? { token: entry.token } : {}), versionId });
+        return { accepted: true };
+      }
+      else if (!ctrl.signal.aborted) {
+        const why = e instanceof UserError ? e.said : msg("turn.connection");
+        if (queuedId) {
+          outcome = "rejected";
+          setMessages(before);
+          return { accepted: false, reason: why, superseded: queue.isSuperseded(queuedId) };
+        }
+        setTurnError(why);
+        return { accepted: false, reason: why };
+      }
+      return { accepted: stored };
     } finally {
+      runningMeta.current = { messageId: null, token: null };
       turnStop.finishTurn(entry);
+      if (!unmounted.current && outcome !== "rejected" && outcome !== "disconnected") {
+        if (outcome === "succeeded") queue.onTurnSucceeded();
+        else queue.onTurnFailedOrStopped();
+      }
     }
   }
 
@@ -251,7 +311,16 @@ export function PageStudio(props: PageStudioProps) {
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
     const message = request.text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这个页面" : "根据这些文件做一个页面") : "");
-    if (!canEdit || generating || stopping || heldBy || uploading || !message) return;
+    if (!canEdit || stopping || uploading || !message) return;
+    if (generating || heldBy !== null) {
+      const waitForMessageId = runningMeta.current.messageId
+        ?? (lock.state === "mine" ? lock.messageId ?? messages.findLast((m) => m.role === "user" && !m.id.startsWith("local-"))?.id ?? null : null);
+      const waitForToken = runningMeta.current.token ?? (lock.state === "mine" ? lock.token ?? null : null);
+      if (!queue.enqueue({ message, attachments: ready, slideIndex: null, waitForMessageId, waitForToken, lockState: lock.state, ownTurn: generating })) return;
+      request.setText("");
+      sources.sent();
+      return;
+    }
     void send(message, ready);
     request.setText("");
     sources.sent();
@@ -344,12 +413,13 @@ export function PageStudio(props: PageStudioProps) {
   </>;
   const composer = (
     <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}
-      onDragOver={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(true); }}
+      onDragOver={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
-      onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} onStop={canStop ? () => void stopTurn() : undefined} stopping={stopping} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
+      onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
+      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} onStop={canStop ? () => void stopTurn() : undefined} stopping={stopping} disabled={!canEdit || asking !== null} busy={generating || heldBy !== null} canQueue uploading={uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
-        selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
+        selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")}
+        queued={<QueuedBar item={queue.queued} fullNotice={queue.fullNotice} disabled={generating || heldBy !== null || stopping || uploading} onSend={queue.sendNow} onRemove={queue.remove} />} />
     </div>
   );
 
