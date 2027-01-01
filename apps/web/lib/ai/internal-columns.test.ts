@@ -15,6 +15,7 @@ import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
 import * as XLSX from "xlsx";
 import { db } from "../db";
 import { generations, knowledgeFiles, members, orgs, productCards, users, type PageText } from "../db/schema";
+import { readSheets } from "../extract/sheets";
 import { extractContent } from "../extract/text";
 import { sentence } from "../i18n/errors";
 
@@ -268,4 +269,122 @@ test("a time that reads like the cost is not taken for a cost that was kept, and
   assert.ok(!(await stored(id)).includes(COST));
   await db.update(productCards).set({ specs: { 备注: { value: `内部成本 ${COST}` } } }).where(eq(productCards.fileId, id));
   assert.ok((await stored(id)).includes(COST), "the cost in a card was not found");
+});
+
+test("Excel vertical merges are carried from readSheets and inherit the model without overwriting sibling rows", async () => {
+  const ws = XLSX.utils.aoa_to_sheet([
+    ["2026 报价单"],
+    [],
+    ["型号", "品名", "规格", "价格"],
+    ["K-200", "封边机", "标准版", 1180],
+    ["", "封边机", "加强版", 1380],
+    ["", "封边机", "豪华版", 1580],
+    ["K-300", "重型封边机", "标准版", 2360],
+  ]);
+  ws["!merges"] = ["A1:D1", "A4:A6"].map((m) => XLSX.utils.decode_range(m));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "报价");
+  const data = new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }));
+
+  const [parsed] = readSheets(data);
+  assert.ok(parsed.merges?.includes("A4:A6"), "readSheets carries merge ranges");
+
+  const id = await upload((await extractContent(data, "报价单.xlsx")).pages, "xlsx");
+  const cards = await cardsOf(id);
+  assert.equal(cards.length, 4);
+  assert.deepEqual(
+    cards.filter((c) => c.model === "K-200").map((c) => [c.specs["规格"]?.value, c.priceRange?.value]).sort(),
+    [["标准版", "1180"], ["加强版", "1380"], ["豪华版", "1580"]].sort(),
+  );
+  assert.equal((await fileOf(id)).error, null);
+});
+
+test("unmerged empty model cells in Excel are never guessed and report the exact count in Chinese and English", async () => {
+  const pages = await sheet([
+    ["型号", "品名", "规格", "价格"],
+    ["K-200", "封边机", "标准版", 1180],
+    ["", "封边机", "加强版", 1380],
+    ["", "封边机", "豪华版", 1580],
+  ], []);
+
+  const id = await upload(pages, "xlsx");
+  const cards = await cardsOf(id);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].model, "K-200");
+  assert.match(await said(id, "zh"), /2 行没有型号/);
+  assert.match(await said(id, "zh"), /重新上传/);
+  assert.match(await said(id, "en"), /without a model number.*2/i);
+  assert.match(await said(id, "en"), /upload.*again/i);
+});
+
+test("CSV empty model rows are never guessed and report the count in Chinese and English", async () => {
+  const id = await upload(await csv("型号,品名,价格\nK-200,封边机,1180\n,重型封边机,2360\n,精密切割锯,1900\n"), "csv");
+  const cards = await cardsOf(id);
+  assert.equal(cards.length, 1);
+  assert.match(await said(id, "zh"), /2 行没有型号/);
+  assert.match(await said(id, "en"), /2/);
+});
+
+test("total rows, note rows, section headings, sub-headers and blank rows never trigger a false-positive notice", async () => {
+  const pages = await sheet([
+    ["型号", "品名", "价格", ""],
+    ["", "", "内部成本", "售价"],
+    ["K-200", "封边机", 700, 1180],
+    [],
+    ["", "合计", "", 1180],
+    ["", "Grand Total", "", 1180],
+    ["", "注：以上价格为 FOB 宁波，有效期 30 天", "", ""],
+    ["", "备注", "不含运费和保险。", ""],
+    ["", "二、配件系列", "", ""],
+  ], ["A1:A2", "B1:B2", "C1:D1"]);
+
+  const id = await upload(pages, "xlsx");
+  const cards = await cardsOf(id);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].model, "K-200");
+  assert.equal(cards[0].name, "封边机");
+  assert.ok(!rowsText(cards).includes("700"), "internal cost never leaks");
+  assert.equal((await fileOf(id)).error?.code, "cards.skipped");
+});
+
+test("when both internal columns and empty-model rows exist, both notices are kept and addColumnBack still works", async () => {
+  const pages = await csv(`型号,品名,内部成本价(USD),售价(USD)\nVB-500,保温杯,${COST},4.35\n,大号保温杯,3.10,5.20\n`);
+  const id = await upload(pages, "csv");
+
+  const cards = await cardsOf(id);
+  assert.equal(cards.length, 1);
+  assert.ok(!rowsText(cards).includes(COST), "cost must not leak");
+  assert.ok(!rowsText(cards).includes("3.10"), "cost on skipped row must not leak");
+
+  const zh = await said(id, "zh");
+  const en = await said(id, "en");
+  assert.match(zh, /1 行没有型号/);
+  assert.match(zh, /内部成本价\(USD\)/);
+  assert.match(en, /1/);
+  assert.match(en, /内部成本价\(USD\)/);
+
+  await act(actions.addColumnBack, { fileId: id, column: "内部成本价(USD)" });
+  const afterCards = await cardsOf(id);
+  assert.equal(afterCards.length, 1);
+  assert.equal(afterCards[0].specs["内部成本价(USD)"]?.value, COST);
+  assert.equal((await fileOf(id)).error?.code, "cards.noModel");
+  assert.match(await said(id, "zh"), /1 行没有型号/);
+});
+
+test("re-extracting an old Excel file stored without merge metadata does not guess and surfaces the missed rows", async () => {
+  const fresh = await sheet([
+    ["型号", "品名", "价格"],
+    ["K-200", "封边机", 1180],
+    ["", "封边机（高配）", 1380],
+  ], ["A2:A3"]);
+  const oldPages: PageText[] = fresh.map(({ page, text, label }) => ({ page, text, label }));
+  const id = await upload(oldPages, "xlsx");
+
+  assert.equal((await cardsOf(id)).length, 1);
+  assert.equal((await fileOf(id)).error?.code, "cards.noModel");
+  assert.match(await said(id, "zh"), /1 行没有型号/);
+
+  await act(actions.reextract, { fileId: id });
+  assert.equal((await cardsOf(id)).length, 1);
+  assert.equal((await fileOf(id)).error?.code, "cards.noModel");
 });
