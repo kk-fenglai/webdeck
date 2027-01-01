@@ -250,6 +250,8 @@ export function SlidesStudio(props: StudioProps) {
         setMessages(props.messages);
         setTurnError(null);
       }
+    } else if (!turn && props.lock.state === "free") {
+      setMessages(props.messages);
     }
   }
 

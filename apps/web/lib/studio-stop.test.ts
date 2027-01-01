@@ -399,7 +399,10 @@ for (const kind of ["page", "slides"] as const) {
     const origFetch2 = globalThis.fetch;
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       if (String(url).endsWith("/lock") && init?.method === "DELETE") {
-        tab2.project.messages = [];
+        tab2.project.messages = [
+          { id: "m1", role: "user", content: "已存盘的原话", slideIndex: null, attachments: [{ id: "f1", name: "brief.pdf" }] },
+          { id: "a1", role: "assistant", content: "已生成新版", slideIndex: null, attachments: [] },
+        ];
         tab2.project.versionId = kind === "page" ? "v2" : null;
         tab2.project.changedAt = "2099-01-01T00:00:00.000Z";
         tab2.project.lock = { state: "free", versionId: kind === "page" ? "v2" : null };
@@ -913,6 +916,11 @@ test("R3-1 (slides answered / no new version): late DELETE /lock with turnStatus
     if (u.endsWith("/lock") && init?.method === "DELETE") {
       const body = init.body ? (JSON.parse(init.body as string) as { messageId?: string }) : {};
       sentMessageId = body.messageId;
+      tab.project.messages = [
+        { id: "m1", role: "user", content: "这页有多少个数字？", slideIndex: null, attachments: [] },
+        { id: "a1", role: "assistant", content: "一共有 3 个数字。", slideIndex: null, attachments: [] },
+      ];
+      tab.project.lock = { state: "free", versionId: null, changedAt: baseUpdatedAt };
       return Response.json({
         stopped: false,
         versionId: null,
@@ -932,6 +940,9 @@ test("R3-1 (slides answered / no new version): late DELETE /lock with turnStatus
     assert.equal(sentMessageId, "m1", "DELETE /lock must pass the turn's messageId");
     assert.equal(tab.text().includes("已停止"), false, "must NOT falsely claim 已停止 after saveReply");
     assert.equal(tab.box(), "", "must NOT put prompt back into composer after saveReply");
+    assert.ok(tab.text().includes("一共有 3 个数字。"), "saved assistant reply must appear immediately after refresh");
+    assert.equal(tab.text().includes("上次没有写完"), false, "must NOT show 上次没有写完 after saveReply");
+    assert.equal(tab.text().includes("未完成"), false, "must NOT show 未完成 after saveReply");
   } finally {
     try { sseController.close(); } catch {}
     globalThis.fetch = origFetch;
@@ -978,6 +989,9 @@ test("R3-1 (slides answered / no new version): late DELETE /lock with turnStatus
     assert.equal(retryMessageId, "m1", "retry DELETE /lock must pass messageId from pending stop");
     assert.equal(tab2.text().includes("已停止"), false, "must NOT claim 已停止 after saveReply");
     assert.equal(tab2.box(), "", "must NOT duplicate prompt into composer");
+    assert.ok(tab2.text().includes("一共有 3 个数字。"), "saved assistant reply must appear before reload");
+    assert.equal(tab2.text().includes("上次没有写完"), false, "must NOT show 上次没有写完 before reload");
+    assert.equal(tab2.text().includes("未完成"), false, "must NOT show 未完成 before reload");
     await tab2.reload();
     assert.ok(tab2.text().includes("一共有 3 个数字。"), "assistant reply is in chat");
     assert.equal(tab2.box(), "", "composer stays empty after reload");
@@ -1098,6 +1112,47 @@ test("R3-3 (re-sending exact same prompt as an earlier turn): reload after lost 
   assert.equal(tab.box(), "继续", "Turn 2 prompt must be restored on reload even when Turn 1 had the same text");
   assert.ok(tab.text().includes("brief.pdf"), "Turn 2 attachment must be restored on reload");
 });
+
+for (const kind of ["page", "slides"] as const) {
+  test(`R3-4 (${kind}): reload after lost DELETE response still restores stopped prompt & attachments when a colleague saved a newer version`, async () => {
+    const tab = await openTab(
+      kind,
+      {
+        ...has(kind),
+        files: { f1: "brief.pdf" },
+        messages: [{ id: "m1", role: "user", content: "我的原话", slideIndex: null, attachments: [{ id: "f1", name: "brief.pdf" }] }],
+        lock: { state: "mine", elapsedMs: 2000, token: "2026-12-31T10:05:00.000Z", versionId: kind === "page" ? "v1" : null },
+      },
+      { lang: "zh" },
+    );
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/lock") && init?.method === "DELETE") {
+        // Server stopped m1 (deleted it), response dropped, and colleague saved a newer version before reload
+        tab.project.messages = [
+          { id: "m2", role: "user", content: "同事的改动", slideIndex: null, attachments: [] },
+          { id: "a2", role: "assistant", content: "同事新版已保存", slideIndex: null, attachments: [] },
+        ];
+        tab.project.versionId = kind === "page" ? "v2" : null;
+        tab.project.changedAt = "2099-01-01T00:00:00.000Z";
+        tab.project.lock = { state: "free", versionId: kind === "page" ? "v2" : null, changedAt: "2099-01-01T00:00:00.000Z" };
+        throw new TypeError("Failed to fetch");
+      }
+      return origFetch(url, init);
+    }) as typeof fetch;
+
+    try {
+      await tab.press("停止");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    await tab.reload();
+    assert.equal(tab.box(), "我的原话", "stopped prompt must be restored even when a colleague saved a newer version before reload");
+    assert.ok(tab.text().includes("brief.pdf"), "stopped attachment must be restored even when a colleague saved a newer version before reload");
+  });
+}
 
 for (const status of [401, 403] as const) {
   test(`DELETE /lock returning ${status} shows 未能停止 and keeps prompt & attachments intact`, async () => {
