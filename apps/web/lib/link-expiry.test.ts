@@ -57,7 +57,7 @@ async function opened(who: string, tz: string, id: string, lang = "en") {
   const publish = deck.kind === "page" ? pages.publishPage.bind(null, id) : slides.publishSlides.bind(null, id, mark);
   const { value } = await actAs(who, async () => panel({
     deck, pub: (await linkOf(id)) ?? null, outdated: false, placeholders: { total: 0, pages: [] }, published: undefined,
-    actions: { publish, revoke: async () => {} } as never, canManage: true,
+    actions: { publish, save: deck.kind === "page" ? pages.savePageLink.bind(null, id) : slides.saveSlidesLink.bind(null, id), revoke: async () => {} } as never, canManage: true,
   }), { cookies: { tz, lang } });
   const { fields, save } = find(value, (p) => !!p.save)!;
   const field = find(value, (p) => (p.children as { props?: Props } | null)?.props?.name === "expiresAt")!;

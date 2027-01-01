@@ -12,7 +12,7 @@ import { UserError } from "@/lib/errors";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
-import { documentTitle, publicHtml, publishedTitle, shareDescription, themeOf, wasPublished } from "@/lib/public-html";
+import { documentTitle, publicHtml, publishedCompany, publishedTitle, shareDescription, themeOf, wasPublished } from "@/lib/public-html";
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { isTranslationOf } from "@/lib/slides/translations";
 import { markOf, nextVersion, writeDraft, type KeptNote, type ReplacedNote } from "@/lib/slides/draft";
@@ -155,6 +155,20 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
 
 export type PublishSettings = { password?: string | null; clearPassword?: boolean; expiresAt?: Date | null; requireEmail?: boolean };
 
+async function settingsPatch(settings: PublishSettings): Promise<Partial<typeof publications.$inferInsert>> {
+  return {
+    ...(settings.clearPassword ? { passwordHash: null } : settings.password ? { passwordHash: await hashPassword(settings.password) } : {}),
+    ...(settings.expiresAt !== undefined ? { expiresAt: settings.expiresAt } : {}),
+    ...(settings.requireEmail !== undefined ? { requireEmail: settings.requireEmail } : {}),
+  };
+}
+
+/** Changes who can open a link and until when; what it shows stays. */
+export async function updateLinkSettings(publicationId: string, settings: PublishSettings, exec: DbExecutor) {
+  const [pub] = await exec.update(publications).set({ ...(await settingsPatch(settings)), updatedAt: new Date() }).where(eq(publications.id, publicationId)).returning();
+  return pub;
+}
+
 /**
  * Creates or updates the publication for a deck so the short link serves the deck's current version.
  * Pass an open transaction as `exec` (with the deck row locked and re-read) so nothing interleaves.
@@ -164,11 +178,7 @@ export async function publishDeck(draft: Deck, org: Org, userId: string, setting
   const deck = { ...draft, lang: contentLang(slidesText(draft.markdown), draft.lang) };
   const { versionId, version } = await versionToPublish(deck, org, userId, exec);
   const [existing] = await exec.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1);
-  const patch: Partial<typeof publications.$inferInsert> = { versionId, version, revokedAt: null, updatedAt: new Date() };
-  if (settings.clearPassword) patch.passwordHash = null;
-  else if (settings.password) patch.passwordHash = await hashPassword(settings.password);
-  if (settings.expiresAt !== undefined) patch.expiresAt = settings.expiresAt;
-  if (settings.requireEmail !== undefined) patch.requireEmail = settings.requireEmail;
+  const patch: Partial<typeof publications.$inferInsert> = { versionId, version, revokedAt: null, updatedAt: new Date(), ...(await settingsPatch(settings)) };
 
   let pub: typeof publications.$inferSelect;
   if (existing) {
@@ -203,7 +213,8 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
     : undefined;
   if (deck.kind === "page") {
     if (!current) throw new UserError(msg("content.none"));
-    await exec.update(deckVersions).set({ slideTitles: [current.slideTitles[0] ?? deck.title, deck.title] }).where(eq(deckVersions.id, current.id));
+    const company = senderOf(org) ?? "Allpage";
+    await exec.update(deckVersions).set({ slideTitles: [current.slideTitles[0] ?? deck.title, deck.title, company] }).where(eq(deckVersions.id, current.id));
     return { versionId: current.id, version: current.version };
   }
   const data = await loadDeckData(deck.id, exec);
@@ -276,6 +287,11 @@ export async function loadPublication(slug: string) {
     .limit(1);
   if (!row) return null;
   const { slideTitles, ...rest } = row;
-  // deck.title is the draft's: what readers see is `title`
-  return { ...rest, title: publishedTitle({ kind: row.deck.kind, html: row.html, slideTitles }, row.deck.title) ?? senderOf(row.org) ?? "Allpage" };
+  const companyNow = senderOf(row.org) ?? "Allpage";
+  // deck.title is the draft's: what readers see is `title` and `company`
+  return {
+    ...rest,
+    title: publishedTitle({ kind: row.deck.kind, html: row.html, slideTitles }, row.deck.title) ?? companyNow,
+    company: publishedCompany({ kind: row.deck.kind, html: row.html, slideTitles }, companyNow),
+  };
 }
