@@ -2,6 +2,7 @@
 // when rendering, and exposes a release gate that fails whenever any placeholder or draft marker remains.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { tableCells } from "@webdeck/deck";
 import type { Lang } from "./i18n/core";
 
 export type LegalDocKind = "privacy" | "terms";
@@ -83,19 +84,16 @@ export function parseInline(text: string): InlineNode[] {
   return nodes;
 }
 
-function splitTableRow(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
-  return trimmed.split("|").map((cell) => cell.trim());
-}
+const TABLE_SEPARATOR_RE = /^\|?\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)*\s*\|?$/;
 
-function isTableSeparator(line: string): boolean {
-  const cells = splitTableRow(line);
-  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+function readRowCells(line: string, spans: [number, number][]): string[] {
+  return spans.map(([from, to]) => line.slice(from, to).trim().replace(/\\\|/g, "|"));
 }
 
 export function parseLegalMarkdown(raw: string): LegalDocument {
   const cleaned = raw.replace(/\r\n/g, "\n").replace(HTML_COMMENT_RE, "");
   const lines = cleaned.split("\n");
+  const cellSpans = tableCells(lines);
   let title = "";
   let effectiveDate: string | null = null;
   const blocks: LegalBlock[] = [];
@@ -150,12 +148,13 @@ export function parseLegalMarkdown(raw: string): LegalDocument {
       continue;
     }
 
-    if (line.startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
-      const headers = splitTableRow(line).map(parseInline);
+    const headerSpans = cellSpans[i];
+    if (headerSpans && i + 1 < lines.length && TABLE_SEPARATOR_RE.test(lines[i + 1].trim())) {
+      const headers = readRowCells(lines[i], headerSpans).map(parseInline);
       i += 2;
       const rows: InlineNode[][][] = [];
-      while (i < lines.length && lines[i].trim().startsWith("|")) {
-        rows.push(splitTableRow(lines[i]).map(parseInline));
+      while (i < lines.length && cellSpans[i]) {
+        rows.push(readRowCells(lines[i], cellSpans[i]!).map(parseInline));
         i++;
       }
       blocks.push({ type: "table", headers, rows });
@@ -169,7 +168,7 @@ export function parseLegalMarkdown(raw: string): LegalDocument {
       !lines[i].trim().startsWith("#") &&
       !lines[i].trim().startsWith(">") &&
       !lines[i].trim().startsWith("- ") &&
-      !(lines[i].trim().startsWith("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
+      !(cellSpans[i] && i + 1 < lines.length && TABLE_SEPARATOR_RE.test(lines[i + 1].trim()))
     ) {
       paraLines.push(lines[i].trim());
       i++;
