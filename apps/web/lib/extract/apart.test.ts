@@ -285,6 +285,25 @@ test("a reason of the file itself comes through, and is not logged as given up",
   assert.match(await same(await zipOf({ "Index/Document.iwa": "x" }), "a.pages"), /\.pages/);
 });
 
+test("a spreadsheet past the cell limit keeps its refusal with the limit when read apart", async () => {
+  const overCells = utf8(Array.from({ length: 5001 }, () => "1,2,3,4,5,6,7,8,9,10").join("\n"));
+  const own = await extractContent(overCells, "big.csv").then(() => null, (e: UnreadableFile) => e.said);
+  assert.deepEqual(own, { code: "file.tooManyCells", params: { max: 50_000 } });
+  const log = lines();
+  try {
+    await assert.rejects(readApart(overCells, "big.csv", { reader }), (e) => {
+      assert.ok(e instanceof UnreadableFile);
+      assert.deepEqual(e.said, own);
+      assert.equal(sentence("zh", e.said), "表格超过 50000 个单元格，放不下，请拆分后再上传");
+      assert.equal(sentence("en", e.said), "the spreadsheet has over 50000 cells and does not fit. Split it and upload again");
+      return true;
+    });
+    assert.deepEqual(printed(log), []);
+  } finally {
+    log.mock.restore();
+  }
+});
+
 test("a zip file is read apart whatever stands near its start, and pictures and PDFs are not", async () => {
   const z = new JSZip();
   z.file("%PDF-1.7", "x", { compression: "STORE" });

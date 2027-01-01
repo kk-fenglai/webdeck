@@ -3,7 +3,7 @@
 // of a picture, and the body. The first one says that the program is ready, before it has seen the file. Every part is
 // checked before the site uses it.
 import type { FileKind, PageText } from "@/lib/db/schema";
-import type { Message } from "@/lib/i18n/errors";
+import { msg, type Message } from "@/lib/i18n/errors";
 import { MAX_CELLS } from "./read-limits";
 import type { SheetCell, SheetCells } from "./sheets";
 import { imageMime, OverLimit } from "./sniff";
@@ -135,6 +135,7 @@ export class Answer {
     if (said.unsupported === true) { this.outcome = { unsupported: true }; return; }
     if (said.over === "opened" || said.over === "parts") { this.outcome = { over: said.over }; return; }
     if (said.refused !== undefined) {
+      if (said.refused === "file.tooManyCells") { this.outcome = { refused: msg("file.tooManyCells", { max: MAX_CELLS }) }; return; }
       const reason = REASONS.find((r) => r === said.refused);
       must(reason !== undefined);
       this.outcome = { refused: { code: reason } };

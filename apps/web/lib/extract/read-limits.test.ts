@@ -9,7 +9,7 @@ function timeOf(path: string): number {
   assert.ok(found, `${path}: maxDuration is not a plain number any more`);
   return Number(found[1]) * 1000;
 }
-const WAYS = { "slides/[id]/files": ["stored"], knowledge: ["stored"], "mcp/files": ["stored", "sent"] } as const;
+const WAYS = { "slides/[id]/files": ["stored"], knowledge: ["stored"], "mcp/files": ["stored", "sent"], "connect/files": ["stored"] } as const;
 
 test("a request that begins to read at the last moment still has the time for all that follows", () => {
   for (const [path, ways] of Object.entries(WAYS)) for (const how of ways) {
