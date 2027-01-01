@@ -16,12 +16,13 @@ import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
 import { messagesForAi } from "./removed";
 import { markRunning } from "./running";
-import { readOf, sourcesText } from "./source-text";
+import { prepareSources, readOf, sourcesText } from "./source-text";
 import type { SourceFile } from "./sources";
 import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
 import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
 import { completedTurns } from "./turn";
+import { TurnAborted } from "@/lib/pages/lock";
 import { msg, type Message } from "@/lib/i18n/errors";
 
 const HISTORY_TURNS = 10;
@@ -67,6 +68,8 @@ export async function runTurn(o: {
   data: DeckData; sources: SourceFile[];
   /** Whether the AI may answer with a question instead of a page; without it such a turn fails, with the answer as the reason. */
   mayAsk: boolean;
+  /** Token returned by `takeLock`; when set, save/reply verifies and clears it atomically inside `FOR UPDATE`. */
+  lockToken?: Date;
   signal: AbortSignal; onEvent?: (ev: TurnEvent) => void;
 }, io: TurnIo = defaultIo): Promise<TurnOutcome> {
   const { deck, org, userId, message, turnId, slideIndex, signal } = o;
@@ -150,6 +153,11 @@ export async function runTurn(o: {
   };
 
   try {
+    const prepared = prepareSources(o.sources);
+    if (!prepared.ok) {
+      await log({ stage: "start" }, { model: null, durationMs: 0, status: "failed", error: prepared.message });
+      return { status: "failed", message: prepared.message };
+    }
     const low = await io.whyNotStart(userId, true);
     if (low) {
       await log({ stage: "start" }, { model: null, durationMs: 0, status: "failed", error: low });
@@ -182,17 +190,18 @@ export async function runTurn(o: {
     o.onEvent?.({ type: "saving" });
     try {
       if (asked) {
-        await io.reply({ deckId: deck.id, slideIndex, reply: asked });
+        await io.reply({ deckId: deck.id, slideIndex, reply: asked, userId, lockToken: o.lockToken });
         return { status: "replied", reply: asked };
       }
       let receipt: Receipt | null = null;
       const work = { ...readOf(o.sources), wrote: wordsIn(slidesText(draft.slides.join("\n\n---\n\n"))).length };
       const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, noticeLang, rejected: draft.rejected,
-        userText: said.join("\n"),
+        userText: said.join("\n"), lockToken: o.lockToken,
         pay: async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "slides", cost, work }); },
       });
       return { status: "saved", receipt, ...saved };
     } catch (e) {
+      if (e instanceof TurnAborted) return { status: "aborted" };
       const reason = describeSaveError(e, { deck: deck.id });
       await log({ stage: "save" }, { durationMs: 0, status: "failed", error: reason });
       return { status: "failed", message: reason };

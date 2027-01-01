@@ -1,5 +1,9 @@
 // Keeps spreadsheet cells (raw value + display text) so numbers can be traced to a cell. Pure, no DB.
 import * as XLSX from "xlsx";
+import { msg } from "../i18n/errors";
+import { UnreadableFile } from "./sniff";
+
+export const MAX_SHEET_CELLS = 50_000;
 
 export type SheetCell = { v: number | string | boolean; w?: string; t: "n" | "s" | "b" | "d" };
 export type SheetCells = { name: string; range: string; truncated: boolean; cells: Record<string, SheetCell> };
@@ -27,7 +31,7 @@ function toCell(c: XLSX.CellObject): SheetCell | null {
 }
 
 /** A string is the decoded text of a CSV, a tab-separated file or an HTML table; bytes are a workbook. */
-export function readSheets(data: Uint8Array | string, maxCells = 50_000): SheetCells[] {
+export function readSheets(data: Uint8Array | string, maxCells = MAX_SHEET_CELLS): SheetCells[] {
   const wb = XLSX.read(data, { type: typeof data === "string" ? "string" : "array", cellDates: true });
   let budget = maxCells;
   return wb.SheetNames.map((name) => {
@@ -41,12 +45,11 @@ export function readSheets(data: Uint8Array | string, maxCells = 50_000): SheetC
       found.push({ addr, r, c, cell });
     }
     found.sort((a, b) => a.r - b.r || a.c - b.c);
-    const truncated = found.length > budget;
-    const kept = found.slice(0, Math.max(0, budget));
-    budget -= kept.length;
+    if (found.length > budget) throw new UnreadableFile(msg("file.tooManyCells", { max: maxCells }));
+    budget -= found.length;
     const cells: Record<string, SheetCell> = {};
-    for (const k of kept) cells[k.addr] = k.cell;
-    return { name, range: ws["!ref"] ?? "", truncated, cells };
+    for (const k of found) cells[k.addr] = k.cell;
+    return { name, range: ws["!ref"] ?? "", truncated: false, cells };
   });
 }
 
@@ -64,7 +67,7 @@ export function sheetsToPrompt(sheets: SheetCells[]): string {
       const lines = [...rows.entries()]
         .sort((a, b) => a[0] - b[0])
         .map(([, list]) => list.sort((a, b) => a.c - b.c).map((x) => x.text).join(" | "));
-      return [`[${s.name}]`, ...lines, ...(s.truncated ? ["(内容过长，已截断)"] : [])].join("\n");
+      return [`[${s.name}]`, ...lines].join("\n");
     })
     .join("\n\n");
 }

@@ -35,6 +35,7 @@ import { AskInternal, InternalNotes, useInternalColumns } from "@/components/stu
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import { LeftFiles, useRequest } from "@/components/studio/use-request";
 import { useStudioAddress } from "@/components/studio/use-studio-address";
+import { mergeAttachments, useTurnStop } from "@/components/studio/use-turn-stop";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
@@ -198,8 +199,9 @@ export function SlidesStudio(props: StudioProps) {
   // A turn this studio does not follow (started before a reload, in another window, by a colleague) ended: its result
   // is on the server, and nothing here may be edited until it has arrived.
   const [behind, setBehind] = useState<{ startedAt: number | null } | null>(null);
+  const [stopping, setStopping] = useState(false);
   const { lock, setLock, refreshLock } = useLock({
-    deckId: deck.id, initial: props.lock, ownTurn: turn !== null,
+    deckId: deck.id, initial: props.lock, ownTurn: turn !== null || stopping,
     onRead: (next, before) => {
       if (next.state === "free" && before.state !== "free") { setBehind({ startedAt: before.startedAt }); router.refresh(); }
       else if (next.changedAt && next.changedAt > draft.changedAt()) router.refresh();
@@ -395,6 +397,30 @@ export function SlidesStudio(props: StudioProps) {
   };
   const editInPreview: PreviewEdit["onSource"] = (next, kind, before) => draft.ownEdit(next, { kind }, before);
 
+  const turnStop = useTurnStop({
+    kind: "slides",
+    deckId: deck.id,
+    userId: props.me,
+    canEdit,
+    stopping,
+    setStopping,
+    messages,
+    files,
+    lock,
+    setLock,
+    versionId: null,
+    getChangedAt: () => draft.changedAt(),
+    onNewVersion: () => {},
+    setTurnNull: () => setTurn(null),
+    setTurnErrorNull: () => setTurnError(null),
+    setMessages,
+    restoreText: (text) => request.back(text),
+    restoreAttachments: (restored) => setAttachments((now) => mergeAttachments(now, restored)),
+    chatAbort: abort,
+    refresh: () => { setBehind({ startedAt: null }); router.refresh(); },
+  });
+  const { stoppedNotice, stopFailed, stopTurn } = turnStop;
+
   async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
     const before = messages;
     const localId = `local-${Date.now()}`;
@@ -405,19 +431,23 @@ export function SlidesStudio(props: StudioProps) {
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
     setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], values: [], charts: [], reply: "" });
     setTurnError(null);
+    const entry = turnStop.beginTurn({ message, attachments, before, preStart: true });
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
     // the turn starts from the Markdown on the server; text edited a moment ago must be there first
-    if (!(await draft.saved())) {
-      setTurn(null);
+    const draftOk = await draft.saved();
+    if (!turnStop.isActive(entry)) return;
+    if (!draftOk) {
+      turnStop.finishTurn(entry);
       setMessages(before);
       if (!replaceId) {
         request.back(message);
-        setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+        setAttachments((now) => mergeAttachments(now, attachments));
       }
       setBlocked({ again: () => { if (!replaceId) { request.take(message); sources.sent(); } void send(message, attachments, slideIndex, replaceId); } });
       return;
     }
+    turnStop.markStarted(entry);
     setBlocked(null);
     setRefused(null);
     const ctrl = new AbortController();
@@ -433,18 +463,21 @@ export function SlidesStudio(props: StudioProps) {
       });
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
-        setMessages(before);
-        request.back(message);
-        setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
-        // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
         const why = readMessage(error);
         if (gone.length) sources.gone(gone, why);
         if (why.code === "slides.changed") setRefused(why);
         void refreshLock();
+        if (turnStop.onChatRejected(entry)) return;
+        setMessages(before);
+        request.back(message);
+        setAttachments((now) => mergeAttachments(now, attachments));
         return;
       }
-      if (!res.ok || !res.body) throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
+      if (!res.ok || !res.body) {
+        if (turnStop.onChatRejected(entry)) return;
+        throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
+      }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
@@ -460,6 +493,7 @@ export function SlidesStudio(props: StudioProps) {
             request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn((x) => x && { ...x, phase: { kind: "reading", files: x.files } });
+            if (typeof payload.token === "string") turnStop.onTurnToken(entry, payload.token, typeof payload.messageId === "string" ? payload.messageId : undefined);
           } else if (ev.event === "writing") {
             const phase: TurnPhase = payload.part === "slide" ? { kind: "slide", index: payload.index } : { kind: payload.part === "data" ? "data" : "reply" };
             setTurn((x) => x && { ...x, phase });
@@ -467,12 +501,21 @@ export function SlidesStudio(props: StudioProps) {
           else if (ev.event === "data") setTurn((x) => x && { ...x, values: [...x.values, ...payload.values], charts: [...x.charts, ...payload.charts] });
           else if (ev.event === "slide") setTurn((x) => x && { ...x, slides: [...x.slides, payload.markdown] });
           else if (ev.event === "reply") { reply = payload.text; setTurn((x) => x && { ...x, reply }); }
-          else if (ev.event === "error") { failure = readMessage(payload.message); ctrl.abort(); throw new UserError(failure); }
-          else if (ev.event === "answered") {
+          else if (ev.event === "stopped") {
             finished = true;
+            turnStop.onServerStopped(entry);
+          } else if (ev.event === "error") {
+            turnStop.onTurnTerminal();
+            failure = readMessage(payload.message);
+            ctrl.abort();
+            throw new UserError(failure);
+          } else if (ev.event === "answered") {
+            finished = true;
+            turnStop.onTurnTerminal();
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [] }]);
           } else if (ev.event === "done") {
             finished = true;
+            turnStop.onTurnTerminal();
             draft.replaced(payload.markdown, payload.mark, "ai");
             setData(payload.data);
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
@@ -482,19 +525,23 @@ export function SlidesStudio(props: StudioProps) {
       }
       if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
+      if (!turnStop.isActive(entry)) return;
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) {
         setTurnError(failure);
         if (failure.code === "balance.low") router.refresh(); // the balance shown is from before
       }
+      // If user clicked Stop before token arrived and POST /chat dropped, probe GET /lock instead of guessing.
+      else if (!ctrl.signal.aborted && turnStop.onChatConnectionLost(entry)) return;
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
-      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId: null });
+      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, ...(entry.token ? { token: entry.token } : {}), versionId: null });
       else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
     } finally {
-      setTurn(null);
-      abort.current = null;
+      turnStop.finishTurn(entry);
     }
   }
+
+  const canStop = canEdit && (turn !== null || lock.state === "mine");
 
   // The composer on /home leaves its sentence and files for the first turn.
   const { asking, start } = useFirstTurn({
@@ -520,7 +567,7 @@ export function SlidesStudio(props: StudioProps) {
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
     const message = request.text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份幻灯片" : "根据这些文件做一份幻灯片") : "");
-    if (!canEdit || generating || uploading || !message) return;
+    if (!canEdit || generating || stopping || uploading || !message) return;
     void send(message, ready, current);
     request.setText("");
     sources.sent();
@@ -736,7 +783,7 @@ export function SlidesStudio(props: StudioProps) {
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={timeline} turnError={turnError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} turnError={turnError} stopped={stoppedNotice} stopFailed={stopFailed}
         hint={t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份幻灯片你只能查看。")}
         status={progress}
         onRetry={retry} />,
@@ -767,7 +814,7 @@ export function SlidesStudio(props: StudioProps) {
       onDragOver={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
+      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} onStop={canStop ? () => void stopTurn() : undefined} stopping={stopping} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
         selectedLabel={heldBy ?? (current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null)} onClearSelected={heldBy ? undefined : () => setSelected(null)}
         onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
@@ -785,7 +832,7 @@ export function SlidesStudio(props: StudioProps) {
         pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
         assets={assets}
         canvas={(openTools) =>
-          <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} onSelect={setSelected}
+          <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} total={build.slides} onSelect={setSelected}
             notes={<>
               {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
               {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}

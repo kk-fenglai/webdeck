@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { findClient } from "@/lib/connect/clients";
 import { connect } from "@/lib/connect/connections";
+import { filesPath } from "@/lib/connect/files";
 import { answerTo, connectPath, readAsked, refusedBecause } from "@/lib/connect/request";
 import { signOut } from "@/lib/auth";
 import { pointsNowhere } from "@/lib/errors";
@@ -32,4 +33,9 @@ export async function allow(formData: FormData): Promise<void> {
 /** Signs out, and comes back with whichever account is signed in next. */
 export async function switchAccount(formData: FormData): Promise<void> {
   await signOut({ redirectTo: loginUrl(connectPath(askedIn(formData))) });
+}
+
+/** The same from the page that takes files. */
+export async function switchAccountForFiles(formData: FormData): Promise<void> {
+  await signOut({ redirectTo: loginUrl(filesPath(String(formData.get("u")))) });
 }

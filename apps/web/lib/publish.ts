@@ -16,7 +16,7 @@ import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { isTranslationOf } from "@/lib/slides/translations";
 import { markOf, nextVersion, writeDraft, type KeptNote, type ReplacedNote } from "@/lib/slides/draft";
 import { BY_HAND, MAX_PAGE_CHARS } from "@/lib/pages/finished";
-import { busyMessage, lockHolderName, lockState } from "@/lib/pages/lock";
+import { busyMessage, lockHolderName, lockState, TurnAborted } from "@/lib/pages/lock";
 import { htmlMark, replaceRun } from "@/lib/pages/text-runs";
 import { versionAfter, type Change } from "@/lib/pages/version-id";
 import { msg } from "@/lib/i18n/errors";
@@ -124,11 +124,16 @@ export async function currentPageVersion(deckId: string): Promise<{ versionId: s
 }
 
 /** Writes a free page's version and points the page at it. The deck row must be locked. */
-async function addPageVersion(tx: Tx, deck: Deck, v: { id?: string; version: number; html: string; title: string; note: string; userId: string; lang?: string | null; createdAt?: Date }) {
+async function addPageVersion(tx: Tx, deck: Deck, v: { id?: string; version: number; html: string; title: string; note: string; userId: string; lang?: string | null; createdAt?: Date; unlock?: boolean }) {
   const [row] = await tx.insert(deckVersions).values({
     id: v.id, deckId: deck.id, version: v.version, markdown: "", html: v.html, slides: 1, slideTitles: [v.title], note: v.note.slice(0, 200), createdBy: v.userId, createdAt: v.createdAt,
   }).returning();
-  await tx.update(decks).set({ currentVersionId: row.id, lang: v.lang ?? contentLang(pageText(v.html), deck.lang), updatedAt: new Date() }).where(eq(decks.id, deck.id));
+  await tx.update(decks).set({
+    currentVersionId: row.id,
+    lang: v.lang ?? contentLang(pageText(v.html), deck.lang),
+    updatedAt: new Date(),
+    ...(v.unlock ? { lockedBy: null, lockedUntil: null } : {}),
+  }).where(eq(decks.id, deck.id));
   return { versionId: row.id, version: v.version };
 }
 
@@ -171,14 +176,15 @@ export async function savePageText(deckId: string, userId: string, change: Chang
  * unless the page is still at `base`, the version the turn started from (null for a first draft). A page nobody
  * named takes the document's <title> as its name (followOwnTitle). `lang` is the language its writer named.
  */
-export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: { text: string; notices: string[] }, lang?: string | null, pay?: (tx: Tx) => Promise<unknown>): Promise<{ versionId: string; version: number }> {
+export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: { text: string; notices: string[] }, lang?: string | null, pay?: (tx: Tx) => Promise<unknown>, lock?: { userId: string; token: Date }): Promise<{ versionId: string; version: number }> {
   const { saved, renamed } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new UserError(msg("page.missing"));
+    if (lock && (fresh.lockedBy !== lock.userId || fresh.lockedUntil?.getTime() !== lock.token.getTime())) throw new TurnAborted();
     if (fresh.currentVersionId !== base) throw new UserError(msg("page.stale"));
     const title = await followOwnTitle(tx, fresh, documentTitle(html));
     const version = await nextVersion(tx, deck.id);
-    const saved = await addPageVersion(tx, fresh, { version, html, title, note, userId, lang });
+    const saved = await addPageVersion(tx, fresh, { version, html, title, note, userId, lang, unlock: !!lock });
     if (reply) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply.text, notices: reply.notices.length ? reply.notices : null });
     await pay?.(tx);
     return { saved, renamed: title !== fresh.title };

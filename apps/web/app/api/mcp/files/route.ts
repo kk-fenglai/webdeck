@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { membershipForToken } from "@/lib/api-auth";
-import { keepUpload, reading, UploadRefused } from "@/lib/connector/generation";
+import { keepUpload, reading, UploadRefused, type Caller } from "@/lib/connector/generation";
 import { CALLS_PER_MINUTE, rateLimit } from "@/lib/connector/limits";
+import { BATCH_MINUTES, senderOf, UPLOAD_HEADER } from "@/lib/connect/files";
+import { countConnect } from "@/lib/password-tries";
 import { logFailure } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { refuseUpload, type UploadRequest } from "@/lib/upload-ticket";
@@ -23,14 +25,17 @@ const refuse = (status: number, error: string, headers?: Record<string, string>)
 /**
  * Uploads one file for a later generate_page, authorised by the same access token as the connector. Small files are sent here:
  *   curl -F "file=@report.pdf" -H "Authorization: Bearer <token>" <site>/api/mcp/files
+ * An app that somebody signed in to has no token: add_files gives it the same commands with a note for one batch of files instead.
  * Hosts cap request bodies (4.5 MB on Vercel), so a bigger file goes straight to storage: POST {name, size, type} for an
  * upload_url, PUT the file there, then POST {key}. Either way the file is read at once, the way the site reads an upload,
  * and the answer is its file_id or why it could not be read.
  */
 export async function POST(req: NextRequest) {
-  const m = await membershipForToken(req.headers.get("authorization"));
+  const m: Caller | null = await membershipForToken(req.headers.get("authorization")) ?? await senderOf(req.headers);
+  if (!m && req.headers.has(UPLOAD_HEADER)) return refuse(401, `This upload is no longer open: it lasts ${BATCH_MINUTES} minutes, and ends with the connection. Call add_files again for a new one.`);
   if (!m) return refuse(401, "A valid Allpage access token is required. Create one in Allpage under Settings.", { "www-authenticate": "Bearer" });
   if (!perMinute(m.user.id).ok) return refuse(429, `Too many uploads: at most ${CALLS_PER_MINUTE} a minute. Wait a moment.`);
+  if (m.batch && await countConnect("files", m.batch.id)) return refuse(429, "Too many tries for this upload. Call add_files again for a new one.");
   if (Number(req.headers.get("content-length")) > MAX_FILE_BYTES + ENVELOPE) return refuse(413, "The file is over 50 MB.");
   if (req.headers.get("content-type")?.startsWith("application/json")) return throughStorage(m, await req.json().catch(() => ({})));
   try {
