@@ -53,6 +53,19 @@ test("every page prompt carries the questions contract", () => {
   }
 });
 
+test("every page prompt carries the progress storage contract", () => {
+  for (const prompt of [DRAFT_SYSTEM, EDIT_SYSTEM, REWRITE_SYSTEM]) {
+    assert.match(prompt, /wd:store:get/);
+    assert.match(prompt, /wd:store:set/);
+    assert.match(prompt, /wd:store:done/);
+    assert.match(prompt, /never for plain/i);
+    assert.match(prompt, /20,000/);
+    assert.match(prompt, /before the initial get reply/i);
+    assert.match(prompt, /preserve unknown IDs/i);
+    assert.match(prompt, /add it only when asked/i);
+  }
+});
+
 test("a change keeps the page's language; only a first draft follows the message", () => {
   assert.match(DRAFT_SYSTEM, /in the language of the employee's message/);
   for (const prompt of [EDIT_SYSTEM, REWRITE_SYSTEM]) {
