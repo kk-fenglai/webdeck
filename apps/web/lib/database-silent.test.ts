@@ -12,7 +12,7 @@ import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import type { ReactNode } from "react";
 import { db } from "./db";
-import { apiTokens, decks, deckTranslations, deckValues, deckVersions, invites, knowledgeFiles, members, orgs, users, verificationTokens } from "./db/schema";
+import { accounts, apiTokens, decks, deckTranslations, deckValues, deckVersions, invites, knowledgeFiles, members, orgs, users, verificationTokens } from "./db/schema";
 import { newToken } from "./api-tokens";
 import { DICT } from "./i18n/dict";
 import { errorInUrl, msg, sentence } from "./i18n/errors";
@@ -28,6 +28,7 @@ const NOT_YOU = "现在不能登录，是 Allpage 这边出了问题，不是密
 const HTML = "<!DOCTYPE html><html lang=\"en\"><head><title>Offer</title></head><body><p>Hello</p></body></html>";
 
 let account: typeof import("../app/(admin)/settings/account/actions");
+let balance: typeof import("../app/(admin)/settings/balance/actions");
 let tokens: typeof import("../app/(admin)/settings/token-actions");
 let login: typeof import("../app/(auth)/login/actions");
 let loginPage: typeof import("../app/(auth)/login/page").default;
@@ -38,17 +39,19 @@ let pages: typeof import("../app/(admin)/pages/actions");
 let slides: typeof import("../app/(admin)/slides/actions");
 let knowledge: typeof import("../app/(admin)/knowledge/actions");
 let mcpFiles: typeof import("../app/api/mcp/files/route");
+let oauthCallback: typeof import("./oauth/callback");
+let oauthProviders: typeof import("./oauth/providers");
 let connector: typeof import("./connector/pages");
 let server: typeof import("./i18n/server");
 let tenant: typeof import("./tenant");
 let oldHash: string, logs: string[] = [];
 before(async () => {
   await migrated();
-  [account, tokens, login, { default: loginPage }, firstLink, onboarding, { default: onboardingPage }, pages, connector, server, tenant, slides, knowledge, mcpFiles] = await Promise.all([
-    import("../app/(admin)/settings/account/actions"), import("../app/(admin)/settings/token-actions"), import("../app/(auth)/login/actions"), import("../app/(auth)/login/page"),
+  [account, balance, tokens, login, { default: loginPage }, firstLink, onboarding, { default: onboardingPage }, pages, connector, server, tenant, slides, knowledge, mcpFiles, oauthCallback, oauthProviders] = await Promise.all([
+    import("../app/(admin)/settings/account/actions"), import("../app/(admin)/settings/balance/actions"), import("../app/(admin)/settings/token-actions"), import("../app/(auth)/login/actions"), import("../app/(auth)/login/page"),
     import("../app/api/account/first-link/route"), import("../app/onboarding/actions"), import("../app/onboarding/page"), import("../app/(admin)/pages/actions"),
     import("./connector/pages"), import("./i18n/server"), import("./tenant"), import("../app/(admin)/slides/actions"),
-    import("../app/(admin)/knowledge/actions"), import("../app/api/mcp/files/route"),
+    import("../app/(admin)/knowledge/actions"), import("../app/api/mcp/files/route"), import("./oauth/callback"), import("./oauth/providers"),
   ]);
   oldHash = await hashUserPassword(OLD);
 });
@@ -309,7 +312,50 @@ test("a redirect of Next's while the language is looked up goes on its way", asy
   assert.equal(logs.length, 0);
 });
 
+test("unbinding a provider nobody is sure of signs out and tells the person to check", async () => {
+  await inCompany();
+  await db.insert(accounts).values({ userId: "lin", type: "oidc", provider: "google", providerAccountId: "g-1" });
+  const { to } = await lost(() => as(() => account.unbindProvider(form({ by: "google", current: OLD }))));
+  assert.equal(to?.pathname, "/login");
+  assert.equal(to?.searchParams.get("oauth"), "unbind-unknown");
+  assert.equal(to?.searchParams.get("by"), "google");
+  assert.equal((await db.select().from(accounts)).length, 0);
+});
+
+test("binding a provider whose commit nobody is sure of says unknown, not failed", async () => {
+  await inCompany();
+  const to = await lost(() => oauthProviders.round.run(
+    { by: "google", next: ACCOUNT, purpose: { user: "lin", version: 0 }, down: false },
+    () => oauthCallback.arrive("google", { sub: "g-2", email: EMAIL, email_verified: true }),
+  ));
+  assert.equal(typeof to, "string");
+  const u = new URL(to as string, "http://localhost:3000");
+  assert.equal(u.pathname, ACCOUNT);
+  assert.equal(u.searchParams.get("link"), "unknown");
+  assert.equal(u.searchParams.get("by"), "google");
+  assert.equal((await db.select().from(accounts)).length, 1);
+});
+
+test("saving a monthly alert whose answer is lost redirects to alert=unknown", async () => {
+  await inCompany();
+  const prev = process.env.BILLING_ENABLED;
+  process.env.BILLING_ENABLED = "1";
+  try {
+    const { to } = await refused(/update "users"/, () => as(() => balance.setMonthlyAlert(form({ dollars: "25" }))));
+    assert.equal(to?.pathname, "/settings/balance");
+    assert.equal(to?.searchParams.get("alert"), "unknown");
+  } finally {
+    if (prev === undefined) delete process.env.BILLING_ENABLED; else process.env.BILLING_ENABLED = prev;
+  }
+});
+
 test("the new sentences exist in English", () => {
-  for (const words of [TRY, NOT_YOU]) assert.ok(DICT[words]);
+  for (const words of [
+    TRY, NOT_YOU,
+    "和数据库的连接断了，用 {who} 登录没有收到结果。请再试一次，也可以用邮箱登录。",
+    "和数据库的连接断了，不能确定有没有解绑 {who}。请重新登录，再到「个人账号」看看它还在不在。",
+    "没有收到保存结果，不能确定有没有绑定 {who}。请刷新页面看一看，如果还没有绑定，再试一次。",
+    "没有收到保存结果，不能确定提醒金额有没有保存。请刷新页面看一看。",
+  ]) assert.ok(DICT[words], `missing English translation for: ${words}`);
   assert.match(sentence("en", msg("save.unknown")), /refresh the page/);
 });

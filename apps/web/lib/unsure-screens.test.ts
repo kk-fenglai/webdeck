@@ -118,7 +118,7 @@ for (const lang of LANGS) as(`${lang}, a number in the studio: the bar above doe
 
 for (const lang of LANGS) as(`${lang}, slides somebody writes: saved and the answer lost; saving again is no conflict and changes nothing`, async () => {
   const s = await studio(lang), again = lang === "zh" ? "再保存一次" : "Save again", unsure = sentence(lang, msg("form.unanswered"));
-  await breaks(/update "decks"/, async () => { await s.types("# 新的封面"); await wait(s.tab, "nobody is told", () => s.tab.text().includes(unsure)); });
+  await breaks(COMMIT, async () => { await s.types("# 新的封面"); await wait(s.tab, "nobody is told", () => s.tab.text().includes(unsure)); });
   assert.equal((await row()).markdown.trim(), "# 新的封面");
   denies(s.tab.text().replaceAll(unsure, ""));
   await s.tab.press(again);
@@ -131,7 +131,7 @@ as("a step that needs the text saved stops, and does not say that the text was n
   const s = await studio();
   await s.types("# 新的封面");
   await s.tab.press("AI");
-  await breaks(/update "decks"/, async () => { await s.tab.type("写长一点"); await s.tab.send(); await wait(s.tab, "it goes on", () => s.has("重新保存并继续")); });
+  await breaks(COMMIT, async () => { await s.tab.type("写长一点"); await s.tab.send(); await wait(s.tab, "it goes on", () => s.has("重新保存并继续")); });
   assert.ok(s.tab.text().includes("不能确定刚才的修改有没有存上，所以这一步先停下了，免得漏掉它们。"));
   denies(s.tab.text());
 });
@@ -178,7 +178,7 @@ for (const lang of LANGS) as(`${lang}, sharing: the choice is made and the answe
 });
 
 for (const lang of LANGS) as(`${lang}, an access key: made and the answer lost, it says what to do about the one in the list`, async () => {
-  const tab = await openTab("slides", {}, { lang, screen: async () => createElement(ApiTokens, { space: "org", tokens: [], endpoint: "https://allpage.example/api/mcp" }) });
+  const tab = await openTab("slides", {}, { lang, screen: async () => createElement(ApiTokens, { space: "org", apps: [], tokens: [], endpoint: "https://allpage.example/api/mcp" }) });
   leave = tab.leave;
   const name = makeT(lang)("令牌名称");
   await tab.does(() => (tab.field(name).props.onChange as (e: object) => void)({ target: { value: "laptop" } }));

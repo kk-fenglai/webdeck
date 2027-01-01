@@ -289,7 +289,7 @@ type Mismatched = { [C in keyof typeof ERRORS]: (typeof ERRORS)[C] extends { zh:
 export type ErrorCode = keyof typeof ERRORS;
 type NamesOf<C extends ErrorCode> = Names<(typeof ERRORS)[C]["zh"]> & ParamName;
 /** The entries that say nobody knows whether something was done. */
-export const UNSURE = ["save.unknown", "step.unknown", "token.unknown", "form.unanswered", "upload.unanswered"] as const satisfies readonly ErrorCode[];
+export const UNSURE = ["save.unknown", "step.unknown", "token.unknown", "form.unanswered", "upload.unanswered", "upload.unsure"] as const satisfies readonly ErrorCode[];
 export type Unsure = (typeof UNSURE)[number];
 export const isUnsure = (m: Message | null) => (UNSURE as readonly string[]).includes(m?.code ?? "");
 export type ParamsOf<C extends ErrorCode> = { [P in NamesOf<C>]: ParamOf<P> };

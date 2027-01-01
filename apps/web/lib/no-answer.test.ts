@@ -22,6 +22,7 @@ const OTHER: Record<string, string[]> = {
   "components/deck-editing.ts": [ASKS],
   "components/home/composer.tsx": [KEEPS, KEEPS, "an answer without words", "attachFile gives the reason", KEEPS],
   "components/page-studio.tsx": [TURN, "an answer without words"],
+  "components/file-drop.tsx": ["reads whether the file arrived", "sendFile: before the server takes the file", "checks the server and shows upload.unsure"],
   "components/share-dialog.tsx": [READS, READS],
   "components/shell/app-sidebar.tsx": [KEEPS, KEEPS],
   "components/shell/app-topbar.tsx": ["the language is chosen on this device already"],
@@ -33,12 +34,23 @@ const OTHER: Record<string, string[]> = {
   "components/studio/sources.tsx": ["an answer without words: whyRefused", "an answer without words", "attachFile gives the reason"],
   "components/studio/use-first-turn.ts": [KEEPS, KEEPS],
   "components/studio/use-lock.ts": [READS],
+  "components/studio/use-turn-stop.ts": [
+    KEEPS, KEEPS, KEEPS,
+    "stop request abort cleanup",
+    "DELETE /lock body parse",
+    "GET /lock body parse",
+    "DELETE /lock failed: never guesses stopped, rechecks lock",
+    "GET /lock body parse",
+    "GET /lock failed: marks stopFailed for retry",
+    "GET /lock body parse",
+    "GET /lock failed: marks stopFailed for retry",
+  ],
   "lib/first-turn.ts": [KEEPS],
   "lib/home-draft.ts": [KEEPS],
   "lib/i18n/core.ts": [ASKS],
   "lib/i18n/errors.ts": [ASKS],
   "lib/i18n/time-zone.ts": [ASKS],
-  "lib/next-path.ts": [ASKS],
+  "lib/next-path.ts": [ASKS, ASKS],
   "lib/pages/blocked.ts": [ASKS],
   "lib/slides/pdf-client.ts": ["an answer without words", "only reads: the PDF"],
   "lib/slides/studio.ts": [ASKS],
@@ -47,6 +59,7 @@ const OTHER: Record<string, string[]> = {
 };
 /** Requests in browser code that change something: who says what became of them. */
 const CHANGES: Record<string, string[]> = {
+  "components/file-drop.tsx": ["checks the server and shows upload.unsure on no answer"],
   "components/page-studio.tsx": [TURN],
   "components/slides-studio.tsx": [TURN],
   "components/studio/internal-columns.tsx": ["noAnswer and whyRefused"],
@@ -61,6 +74,7 @@ const SERVER_OTHER: Record<string, string[]> = {
     "publishTarget: checks forbidden on read, rethrows others",
     "importPage: UserError (including CommitUnknown) keeps its own message, unexpected errors rethrow",
   ],
+  "app/(admin)/settings/balance/actions.ts": ["setMonthlyAlert: redirects to ?alert=unknown when !writeRefused(e)"],
   "app/(admin)/settings/token-actions.ts": ["returns the UserError.said already produced by notSaved()"],
   "app/(admin)/slides/actions.ts": [
     "attempt: UserError (including CommitUnknown) keeps its own message, unexpected errors rethrow",
@@ -72,6 +86,7 @@ const SERVER_OTHER: Record<string, string[]> = {
   ],
   "app/api/account/confirm-email/route.ts": [REQ_BODY, "rethrows everything except unique-email conflict"],
   "app/api/account/first-link/route.ts": [REQ_BODY],
+  "app/api/connect/files/route.ts": [REQ_BODY, "takeUpload before DB write"],
   "app/api/decks/[id]/pdf/route.ts": ["exports PDF: read-only"],
   "app/api/decks/[id]/preview/route.ts": ["checks view permission: read-only"],
   "app/api/files/[id]/route.ts": ["reads a stored file: read-only"],
@@ -79,7 +94,7 @@ const SERVER_OTHER: Record<string, string[]> = {
   "app/api/mcp/files/route.ts": [REQ_BODY, REQ_BODY],
   "app/api/mcp/route.ts": [REQ_BODY],
   "app/api/pages/[id]/chat/route.ts": ["permission check before turn", REQ_BODY, "AI turn stream error", "best-effort lock release"],
-  "app/api/pages/[id]/lock/route.ts": ["checks view permission: read-only"],
+  "app/api/pages/[id]/lock/route.ts": ["checks view permission: read-only", "checks edit permission before stop", REQ_BODY],
   "app/api/pages/img/[token]/route.ts": ["reads a stored image: read-only"],
   "app/api/slides/[id]/chat/route.ts": ["permission check before turn", REQ_BODY, "best-effort lock release", "AI turn stream error"],
   "app/api/slides/[id]/files/route.ts": [
@@ -91,7 +106,9 @@ const SERVER_OTHER: Record<string, string[]> = {
     REQ_BODY,
     "returns the UserError.said already produced by notSaved()",
   ],
+  "app/api/stripe/webhook/route.ts": ["returns 500 so Stripe retries idempotently"],
   "app/api/uploads/route.ts": [REQ_BODY],
+  "app/connect/actions.ts": ["pointsNowhere FK check only; rethrows all other errors"],
 };
 
 const web = fileURLToPath(new URL("../", import.meta.url));
@@ -246,20 +263,24 @@ function lookServer(file: string, code: string) {
 }
 
 test("whoever hears that something sent has failed says that nobody knows, or is named above with the reason", () => {
+  const problems: string[] = [];
   for (const { file, code } of inBrowser) {
     const { heard, sent } = look(file, code);
-    assert.equal(heard.length, OTHER[file]?.length ?? 0, `${file}: use noAnswer of lib/no-answer.ts, or name it in OTHER:\n${heard.join("\n")}`);
-    assert.equal(sent.length, CHANGES[file]?.length ?? 0, `${file}: name the request in CHANGES:\n${sent.join("\n")}`);
+    if (heard.length !== (OTHER[file]?.length ?? 0)) problems.push(`${file} (heard ${heard.length} vs ${OTHER[file]?.length ?? 0}):\n${heard.join("\n")}`);
+    if (sent.length !== (CHANGES[file]?.length ?? 0)) problems.push(`${file} (sent ${sent.length} vs ${CHANGES[file]?.length ?? 0}):\n${sent.join("\n")}`);
   }
+  assert.deepEqual(problems, []);
   for (const file of Object.keys({ ...OTHER, ...CHANGES })) assert.ok(inBrowser.some((f) => f.file === file), `${file} is gone`);
 });
 
 test("server actions and API routes handle CommitUnknown or an unsure message, or are named in SERVER_OTHER", () => {
+  const problems: string[] = [];
   for (const { file, code } of onServer) {
     const { heard, writesCaught } = lookServer(file, code);
-    assert.equal(writesCaught.length, 0, `${file}: try block with DB write catches errors without handling CommitUnknown / UNSURE or rethrowing:\n${writesCaught.join("\n")}`);
-    assert.equal(heard.length, SERVER_OTHER[file]?.length ?? 0, `${file}: handle CommitUnknown / notSaved / UNSURE, or name it in SERVER_OTHER:\n${heard.join("\n")}`);
+    if (writesCaught.length > 0) problems.push(`${file} (writesCaught):\n${writesCaught.join("\n")}`);
+    if (heard.length !== (SERVER_OTHER[file]?.length ?? 0)) problems.push(`${file} (heard ${heard.length} vs ${SERVER_OTHER[file]?.length ?? 0}):\n${heard.join("\n")}`);
   }
+  assert.deepEqual(problems, []);
   for (const file of Object.keys(SERVER_OTHER)) assert.ok(onServer.some((f) => f.file === file), `${file} is gone`);
 });
 

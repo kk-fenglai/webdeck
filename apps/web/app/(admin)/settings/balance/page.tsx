@@ -80,6 +80,7 @@ export default async function Balance({ searchParams }: { searchParams: Promise<
               {alert === "saved" && <span role="status">{t("已保存。")}</span>}
             </div>
             {alert === "invalid" && <p role="alert" className="note-warn">{t("请填一个 0.01 到 100000 之间的金额，或者留空。")}</p>}
+            {alert === "unknown" && <p role="alert" className="note-warn">{t("没有收到保存结果，不能确定提醒金额有没有保存。请刷新页面看一看。")}</p>}
             <p className="text-[13px]">{t("这只是提醒，代写不会停。每月 1 日重新计算。")}</p>
           </form>
         </div>

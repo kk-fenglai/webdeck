@@ -33,10 +33,12 @@ const HEADS: Record<View, [label: string, title: string]> = {
 };
 
 /** Why Google or Microsoft did not let someone in. The other two reasons belong to the account page. */
-const NOT_LET_IN: Record<Exclude<Refused, "taken" | "already">, string> = {
+const NOT_LET_IN: Record<Exclude<Refused, "taken" | "already"> | "unbind-unknown", string> = {
   down: "现在连不上 {who}。请稍后再试，也可以用邮箱登录。",
   cancelled: "你在 {who} 那边取消了，还没有登录。可以再试一次，也可以用邮箱登录。",
   failed: "用 {who} 登录没有完成。请再试一次，也可以用邮箱登录。",
+  unknown: "和数据库的连接断了，用 {who} 登录没有收到结果。请再试一次，也可以用邮箱登录。",
+  "unbind-unknown": "和数据库的连接断了，不能确定有没有解绑 {who}。请重新登录，再到「个人账号」看看它还在不在。",
   "no-email": "{who} 没有把你的邮箱告诉我们，所以不能用它建账号。请点「注册新账号」，用邮箱注册。",
   "other-way": "这个邮箱已经有 Allpage 账号，但这个 {who} 账号还不能打开它。请输入密码，点你以前用的那个按钮，或者点「发送邮件登录链接」。登录后可以到「个人账号」绑定 {who}。",
   ended: "{who} 没有绑定：这台设备的登录已经失效。请重新登录，再到「个人账号」绑定。",

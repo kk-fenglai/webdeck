@@ -48,6 +48,7 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
   const [name, setName] = useState("");
   const [fresh, setFresh] = useState<string | null>(null);
   const [error, setError] = useState<Message | null>(null);
+  const [appError, setAppError] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
 
   const create = async (e: React.FormEvent) => {
@@ -71,7 +72,8 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
 
   const end = async (row: AppRow) => {
     if (!window.confirm(beforeDisconnect(t, row))) return;
-    await disconnectApp(row.id);
+    setAppError(null);
+    try { await disconnectApp(row.id); } catch (e) { setAppError(noAnswer(e, "step.unknown")); return; }
     router.refresh();
   };
 
@@ -92,6 +94,7 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
           <button type="button" className={smallBtn} onClick={() => void end(a)}>{t("断开")}</button>
         </SettingsRow>
       ))}
+      {appError && <p role="alert" className="note-warn my-3">{sentence(lang, appError)}</p>}
       <details className="py-3">
         <summary className="cursor-pointer text-sm text-text">{t("用访问令牌连接")}{tokens.length > 0 && ` (${tokens.length})`}</summary>
         <p className="mt-1 text-[13px] leading-[1.5] text-muted">{t("给不能登录的应用用。类型选 Streamable HTTP。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}</p>

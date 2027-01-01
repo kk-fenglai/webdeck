@@ -120,6 +120,12 @@ export async function unbindProvider(formData: FormData) {
     const [u] = await tx.select({ id: users.id }).from(users).where(sameSince(m.user.id, current)).for("update");
     if (u) await unbind(tx, u.id, PROVIDERS[by].authJs);
     return !!u;
+  }).catch(async (e) => {
+    if (e instanceof CommitUnknown) {
+      await signOut({ redirect: false });
+      redirect(loginUrl(PAGE, { oauth: "unbind-unknown", by }));
+    }
+    throw e;
   });
   if (!done) redirect(`${PAGE}?link=wrong&by=${by}`);
   if (!(await signsIn(m.user.email, password))) {

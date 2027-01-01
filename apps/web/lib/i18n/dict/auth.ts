@@ -33,6 +33,8 @@ export const AUTH: Record<string, string> = {
   "登录邮件没有发出去。请检查邮箱地址是否正确。": "The sign-in email was not sent. Please check that the address is correct.",
   "密码已经改好，但这台设备没能重新登录。请用新密码登录。": "Your password has been changed, but this device could not be signed in again. Please sign in with the new password.",
   "和数据库的连接断了，不能确定新密码有没有保存。请用新密码登录试一下；提示密码不正确，就是没有保存，请再设一次。": "The connection to the database broke, so we can't tell whether your new password was saved. Try signing in with it. If it is reported as wrong, it was not saved, so please set it again.",
+  "和数据库的连接断了，用 {who} 登录没有收到结果。请再试一次，也可以用邮箱登录。": "The connection to the database broke, so we didn't get an answer for {who}. Try again, or sign in with your email.",
+  "和数据库的连接断了，不能确定有没有解绑 {who}。请重新登录，再到「个人账号」看看它还在不在。": "The connection to the database broke, so we can't tell whether {who} was unlinked. Sign in again and check under My account.",
   "现在不能登录，是 Allpage 这边出了问题，不是密码不对。请稍后再试。": "You can't sign in right now because of a problem in Allpage, not with your password. Please try again later.",
   "邮箱或密码不正确。": "Wrong email or password.",
   "这个邮箱已经注册过了，请直接登录。": "This email is already registered — please sign in.",

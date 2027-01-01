@@ -201,7 +201,7 @@ export async function saveReportText(deckId: string, markdown: string, base: str
       if (newCover) await followOwnTitle(tx, fresh, coverTitle(markdown));
       if (keepReplaced && fresh.markdown.trim()) await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
       return true;
-    }).catch(notSaved(msg("project.info")));
+    }).catch(notSaved(msg("project.info"), keepReplaced ? msg("save.unknown") : msg("form.unanswered")));
     if (written) return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
 
     const [now] = await db.select().from(decks).where(eq(decks.id, deckId)).limit(1);

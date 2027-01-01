@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { JWTPayload } from "jose";
 import type { NextRequest } from "next/server";
 import { decode, encode } from "next-auth/jwt";
+import { CommitUnknown } from "@/lib/errors";
 import { loginUrl, safeNext } from "@/lib/next-path";
 import { bind, enter } from "./accounts";
 import { isOn, providerOf, PROVIDERS, round, type Link, type Provider, type Round } from "./providers";
@@ -37,7 +38,7 @@ function nextOf(req: NextRequest): string {
   return safeNext(to && to.pathname + to.search + to.hash);
 }
 
-export type Refused = "down" | "cancelled" | "failed" | "no-email" | "other-way" | "ended" | "taken" | "already";
+export type Refused = "down" | "cancelled" | "failed" | "unknown" | "no-email" | "other-way" | "ended" | "taken" | "already";
 /** Where the reason is read: the account page for someone who was adding a provider there, else the sign-in page. */
 function told({ by, next, purpose }: Round, why: Refused): string {
   if (purpose === "ended" || why === "ended") return loginUrl(ACCOUNT_PAGE, { oauth: "ended", by });
@@ -53,7 +54,11 @@ export async function arrive(by: Provider, claims: unknown): Promise<true | stri
   const who = PROVIDERS[by].who(claims as JWTPayload);
   const { purpose } = at;
   if (purpose === "unknown") return told(at, "failed");
-  const end = purpose === "ended" ? "ended" : purpose === "sign-in" ? await enter(by, who) : await bind(purpose, by, who);
+  const end = purpose === "ended" ? "ended"
+    : await (purpose === "sign-in" ? enter(by, who) : bind(purpose, by, who)).catch((e) => {
+      if (e instanceof CommitUnknown) return "unknown" as const;
+      throw e;
+    });
   return end === "in" || told(at, end);
 }
 
