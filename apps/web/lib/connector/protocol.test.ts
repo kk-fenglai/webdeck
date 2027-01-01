@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import "./test-env";
 import { NextRequest } from "next/server";
-import { answer, INSTRUCTIONS } from "./protocol";
+import { answer, INSTRUCTIONS, SIGNED_IN_INSTRUCTIONS } from "./protocol";
 import { POST as upload } from "../../app/api/mcp/files/route";
 import { POST as mcp } from "../../app/api/mcp/route";
 
@@ -32,7 +32,7 @@ test("generate_page asks for one instruction, takes a title, the kind, text, URL
   assert.equal(tool.inputSchema.properties.urls.maxItems, 10);
   assert.equal(tool.inputSchema.properties.file_ids.maxItems, 10);
   assert.equal(tool.inputSchema.properties.instruction.maxLength, 4000);
-  assert.equal(tool.inputSchema.properties.text.maxLength, 120_000);
+  assert.equal(tool.inputSchema.properties.text.maxLength, 800_000);
 });
 
 test("the calling model is told that generation goes on after the answer, and how to poll", async () => {
@@ -53,7 +53,7 @@ test("arguments that do not fit are refused before anything is created", async (
     ["an empty instruction", { instruction: "" }, /instruction/],
     ["an instruction of only spaces", { instruction: "   " }, /Say what the page should be/],
     ["an instruction over 4000 characters", { instruction: "x".repeat(4001) }, /instruction/],
-    ["text over 120,000 characters", { instruction: "make a page", text: "x".repeat(120_001) }, /text/],
+    ["text over 800,000 characters", { instruction: "make a page", text: "x".repeat(800_001) }, /text/],
     ["a mode that does not exist", { instruction: "make a page", mode: "slides" }, /mode/],
     ["the old mode that read like a web page", { instruction: "make a page", mode: "web" }, /mode/],
     ["a kind that does not exist", { instruction: "make a page", kind: "web" }, /kind/],
@@ -154,4 +154,27 @@ test("create_page takes the language of the page, and does not ask for it", asyn
   assert.ok("lang" in tool.inputSchema.properties);
   assert.ok(!tool.inputSchema.required?.includes("lang"));
   assert.match(INSTRUCTIONS, /call create_page, with the language you write in as "lang"/);
+});
+
+const signedIn = { ...caller, tokenId: undefined } as typeof caller;
+const asked = async (as: typeof caller, method: string, params?: Record<string, unknown>) => ((await answer({ jsonrpc: "2.0", id: 3, method, params }, as, later)) as { result: { instructions: string; tools: Listed[] } }).result;
+
+test("an app that someone signed in to is told nothing of tokens, and how files get to Allpage as they are", async () => {
+  const { instructions } = await asked(signedIn, "initialize"), { tools } = await asked(signedIn, "tools/list");
+  assert.equal(instructions, SIGNED_IN_INSTRUCTIONS);
+  const all = `${instructions}\n${JSON.stringify(tools)}`;
+  for (const word of [/curl/i, /token/i, /bearer/i, /authorization/i, /api\/mcp\/files/]) assert.ok(!word.test(all), `${word}: ${all.slice(Math.max(0, all.search(word) - 80), all.search(word) + 80)}`);
+  assert.match(instructions, /For files, call add_files\./);
+  assert.match(instructions, /do not copy a file's words into "text" instead/);
+  assert.match(instructions, /请打开这个链接，把文件拖进去，好了告诉我。/);
+  assert.match(instructions, /add_files names them in "internal_columns"/);
+  assert.match(tools.find((t) => t.name === "add_files")!.description, /only after the user agreed/);
+  assert.equal((await asked(caller, "initialize")).instructions, INSTRUCTIONS);
+});
+
+test("signed in or with a token, an app has the same tools, but for the one that stands in for the token", async () => {
+  const list = async (as: typeof caller) => (await asked(as, "tools/list")).tools;
+  const [signed, token] = [await list(signedIn), await list(caller)];
+  assert.deepEqual(signed.filter((t) => t.name !== "add_files"), token);
+  assert.equal(signed.length, token.length + 1);
 });

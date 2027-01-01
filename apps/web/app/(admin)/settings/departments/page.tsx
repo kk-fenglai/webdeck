@@ -20,7 +20,7 @@ type Cadence = "weekly" | "monthly" | "quarterly";
 const CADENCE_NAMES: Record<Cadence, string> = { weekly: "每周", monthly: "每月", quarterly: "每季度" };
 const BTN = "btn-ghost !h-8 !px-3";
 const BTN_PRIMARY = "btn-primary !h-8 !px-3";
-const INPUT = "h-8 rounded-full border border-line bg-white px-3 text-[14px] outline-none focus:border-line-strong";
+const INPUT = "h-8 max-w-full rounded-full border border-line bg-white px-3 text-[14px] outline-none focus:border-line-strong";
 
 /** Departments, their members and leads, space security settings, and the company defaults for reports (org admins). */
 export default async function Departments() {
@@ -67,13 +67,13 @@ export default async function Departments() {
           <h2 className="text-[16px] font-semibold">{t("公司默认设置")}</h2>
           <SaveForm fields={docDefaultFields(m.org)} labels={docLabels} save={saveDocDefaults.bind(null, space)} className="space-y-3">
             {check("externalShare", t("允许对组织外分享（只有可管理的人能生成链接）"))}
-            <label className="flex items-center gap-2">{t("谁能添加协作者")}
+            <label className="flex flex-wrap items-center gap-2">{t("谁能添加协作者")}
               <FormSelect name="addCollaborators" className={INPUT}>
                 <option value="edit">{t("可编辑及以上")}</option>
                 <option value="manage">{t("仅可管理")}</option>
               </FormSelect>
             </label>
-            <label className="flex items-center gap-2">{t("复制、下载、打印")}
+            <label className="flex flex-wrap items-center gap-2">{t("复制、下载、打印")}
               <FormSelect name="download" className={INPUT}>
                 <option value="download">{t("可查看/下载及以上")}</option>
                 <option value="edit">{t("可编辑及以上")}</option>
@@ -157,7 +157,7 @@ export default async function Departments() {
 
                   <SaveForm fields={spaceFields(spaces.find((s) => s.departmentId === d.id))} labels={spaceLabels} save={saveSpaceSettings.bind(null, space, d.id)} className="space-y-2">
                     <h3 className="font-semibold">{t("空间安全设置")}</h3>
-                    <label className="flex items-center gap-2">{t("部门成员默认")} <FormSelect name="defaultMemberLevel" className={INPUT}>{LEVELS.map((l) => <option key={l} value={l}>{t(LEVEL_NAMES[l])}</option>)}</FormSelect></label>
+                    <label className="flex flex-wrap items-center gap-2">{t("部门成员默认")} <FormSelect name="defaultMemberLevel" className={INPUT}>{LEVELS.map((l) => <option key={l} value={l}>{t(LEVEL_NAMES[l])}</option>)}</FormSelect></label>
                     <LevelNote docDefaults={{ ...DEFAULT_DOC_DEFAULTS, ...m.org.settings.docDefaults }} />
                     {check("allowExternalShare", t("允许对外分享"))}
                     {check("allowDownload", t("允许下载和打印"))}

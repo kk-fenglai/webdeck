@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SOURCE_TRUNCATED, sourcesText } from "./source-text";
+import { prepareSources, SourceOverflowError, sourcesText } from "./source-text";
 import { sheetsToPrompt } from "../extract/sheets";
 import type { SourceFile } from "./sources";
 
@@ -19,14 +19,18 @@ test("documents send their pages", () => {
   assert.equal(sourcesText([]), "(no source files)");
 });
 
-test("total text is capped with a marker the model is told about", () => {
-  const big = (id: string) => ({ id, pages: [{ page: 1, text: "字".repeat(800) }], sheets: null });
-  const text = sourcesText([big("a"), big("b")], 1000);
-  assert.ok(text.length <= 1000 + SOURCE_TRUNCATED.length + 80);
-  assert.ok(text.includes(SOURCE_TRUNCATED));
+test("total text over maxChars is refused with the overflowing file name instead of truncated", () => {
+  const big = (id: string, name: string, ch: string) => ({ id, name, pages: [{ page: 1, text: ch.repeat(800) }], sheets: null });
+  assert.equal(sourcesText([big("a", "a.pdf", "甲")], 1000).includes("甲".repeat(800)), true);
+  assert.throws(() => sourcesText([big("a", "a.pdf", "甲"), big("b", "b.pdf", "乙")], 1000), (e: unknown) => e instanceof SourceOverflowError && e.said.code === "source.tooLong");
+  const over = prepareSources([big("a", "a.pdf", "甲"), big("b", "b.pdf", "乙")], 1000);
+  assert.equal(over.ok, false);
+  if (!over.ok) assert.equal(over.overflow.name, "b.pdf");
+});
+
+test("duplicate files are deduplicated before checking the limit", () => {
+  const same = (id: string, name: string) => ({ id, name, pages: [{ page: 1, text: "字".repeat(800) }], sheets: null });
+  const text = sourcesText([same("a", "a.pdf"), same("b", "a-copy.pdf")], 1000);
   assert.match(text, /<file id="a">/);
-  assert.ok(text.trimEnd().endsWith("</file>"));
-  assert.ok(!sourcesText([big("a")], 1000).includes(SOURCE_TRUNCATED));
-  const exact = sourcesText([big("a"), big("b"), big("c")], 809);
-  assert.ok(exact.endsWith(SOURCE_TRUNCATED), "files left out after an exactly full budget are marked too");
+  assert.doesNotMatch(text, /<file id="b">/);
 });

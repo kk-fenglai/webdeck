@@ -16,9 +16,11 @@ import { AskInternal, InternalNotes, useInternalColumns } from "@/components/stu
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import { LeftFiles, useRequest } from "@/components/studio/use-request";
 import { useStudioAddress } from "@/components/studio/use-studio-address";
+import { mergeAttachments, useTurnStop } from "@/components/studio/use-turn-stop";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
+import { MoneyNote } from "@/components/money-note";
 import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
@@ -26,6 +28,7 @@ import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { StudioShell } from "@/components/studio/studio-shell";
 import type { LockView } from "@/lib/pages/lock";
+import type { Money } from "@/lib/receipt";
 import { can } from "@/lib/slides/permissions-core";
 import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse } from "@/lib/slides/studio";
@@ -56,6 +59,8 @@ type PageStudioProps = {
   /** The version the link opens now; null when there is no link or it is closed. */
   liveVersion: number | null;
   published: { url: string; version: number } | null;
+  /** What the person may be told about their balance; null while nothing is charged, and for a viewer. */
+  money: Money | null;
   /** Who edits the page as the page loaded, and its current version. */
   lock: LockView;
   /** Server-rendered dialog and panel bodies; null for a viewer, who gets neither. */
@@ -98,14 +103,40 @@ export function PageStudio(props: PageStudioProps) {
     setMessages(props.messages);
   }
 
+  const [stopping, setStopping] = useState(false);
+
   const { lock, setLock, refreshLock } = useLock({
-    deckId: deck.id, initial: props.lock, ownTurn: generating,
+    deckId: deck.id, initial: props.lock, ownTurn: generating || stopping,
     onRead: (next) => {
       if (next.versionId === versionId) return;
       setVersionId(next.versionId);
       router.refresh(); // messages, versions and link status of the new version
     },
   });
+
+  const turnStop = useTurnStop({
+    kind: "page",
+    deckId: deck.id,
+    userId: props.me,
+    canEdit,
+    stopping,
+    setStopping,
+    messages,
+    files,
+    lock,
+    setLock,
+    versionId,
+    getChangedAt: () => lock.changedAt ?? "",
+    onNewVersion: (next) => setVersionId(next),
+    setTurnNull: () => setTurn(null),
+    setTurnErrorNull: () => setTurnError(null),
+    setMessages,
+    restoreText: (text) => request.back(text),
+    restoreAttachments: (restored) => setAttachments((now) => mergeAttachments(now, restored)),
+    chatAbort: abort,
+    refresh: () => router.refresh(),
+  });
+  const { stoppedNotice, stopFailed, stopTurn } = turnStop;
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -118,6 +149,7 @@ export function PageStudio(props: PageStudioProps) {
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), { id: localId, role: "user", content: message, slideIndex: null, attachments: sent }]);
     setTurn({ step: "start" });
     setTurnError(null);
+    const entry = turnStop.beginTurn({ message, attachments: sent, before });
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
     const ctrl = new AbortController();
@@ -133,16 +165,19 @@ export function PageStudio(props: PageStudioProps) {
       });
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
-        setMessages(before);
-        request.back(message);
-        setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
-        // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
         if (gone.length) sources.gone(gone, readMessage(error));
         void refreshLock();
+        if (turnStop.onChatRejected(entry)) return;
+        setMessages(before);
+        request.back(message);
+        setAttachments((now) => mergeAttachments(now, sent));
         return;
       }
-      if (!res.ok || !res.body) throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
+      if (!res.ok || !res.body) {
+        if (turnStop.onChatRejected(entry)) return;
+        throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
+      }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
@@ -158,13 +193,22 @@ export function PageStudio(props: PageStudioProps) {
             request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
+            if (typeof payload.token === "string") turnStop.onTurnToken(entry, payload.token, typeof payload.messageId === "string" ? payload.messageId : undefined);
           } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
           else if (ev.event === "drawing") setTurn({ step: "drawing", done: payload.done, total: payload.total });
           else if (ev.event === "saving") setTurn({ step: "saving" });
           else if (ev.event === "reply") reply = payload.text;
-          else if (ev.event === "error") { failure = readMessage(payload.message); ctrl.abort(); throw new UserError(failure); }
-          else if (ev.event === "done") {
+          else if (ev.event === "stopped") {
             finished = true;
+            turnStop.onServerStopped(entry);
+          } else if (ev.event === "error") {
+            turnStop.onTurnTerminal();
+            failure = readMessage(payload.message);
+            ctrl.abort();
+            throw new UserError(failure);
+          } else if (ev.event === "done") {
+            finished = true;
+            turnStop.onTurnTerminal();
             setVersionId(payload.versionId);
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status
@@ -173,16 +217,23 @@ export function PageStudio(props: PageStudioProps) {
       }
       if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
+      if (!turnStop.isActive(entry)) return;
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
-      if (failure) setTurnError(failure);
+      if (failure) {
+        setTurnError(failure);
+        if (failure.code === "balance.low") router.refresh(); // the balance shown is from before
+      }
+      // If user clicked Stop before token arrived and POST /chat dropped, probe GET /lock instead of guessing.
+      else if (!ctrl.signal.aborted && turnStop.onChatConnectionLost(entry)) return;
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
-      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId });
+      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, ...(entry.token ? { token: entry.token } : {}), versionId });
       else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
     } finally {
-      setTurn(null);
-      abort.current = null;
+      turnStop.finishTurn(entry);
     }
   }
+
+  const canStop = canEdit && (generating || lock.state === "mine");
 
   // The composer on /home leaves its sentence and files for the first turn.
   const { asking, start } = useFirstTurn({
@@ -197,7 +248,7 @@ export function PageStudio(props: PageStudioProps) {
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
     const message = request.text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这个页面" : "根据这些文件做一个页面") : "");
-    if (!canEdit || generating || heldBy || uploading || !message) return;
+    if (!canEdit || generating || stopping || heldBy || uploading || !message) return;
     void send(message, ready);
     request.setText("");
     sources.sent();
@@ -252,6 +303,8 @@ export function PageStudio(props: PageStudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
+  // not kept with the message: after a reload the balance itself says whether it is still so
+  const unfinished = turnError ?? props.money?.short ?? null;
   const retry = (m: StudioMessage) => void send(m.content, sources.still(m.attachments), m.id);
   const status: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
     : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: lock.startedAt, slowAt: (lock.startedAt ?? Infinity) + SLOW_TURN_MS } : null;
@@ -270,7 +323,7 @@ export function PageStudio(props: PageStudioProps) {
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} turnError={turnError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} stopped={stoppedNotice} stopFailed={stopFailed} turnError={turnError}
         hint={t(canEdit ? "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。" : "这个页面你只能查看。")}
         onRetry={retry} />,
     },
@@ -284,13 +337,14 @@ export function PageStudio(props: PageStudioProps) {
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
     <LeftFiles request={request} />
     <AttachmentChips sources={sources} writing={generating || heldBy !== null} of="page" />
+    <MoneyNote money={props.money} has={hasContent ? "page" : null} />
   </>;
   const composer = (
     <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}
       onDragOver={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
+      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} onStop={canStop ? () => void stopTurn() : undefined} stopping={stopping} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
         selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
@@ -299,7 +353,7 @@ export function PageStudio(props: PageStudioProps) {
   const canvas = hasContent ? (
     <>
     {status && <CanvasTurn turn={status} />}
-    {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>}
+    {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={unfinished} onRetry={retry} /></div>}
     <div className="preview-box relative flex min-h-0 flex-1 p-4">
       <ContentFrame src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
       {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
@@ -307,7 +361,7 @@ export function PageStudio(props: PageStudioProps) {
     </>
   ) : (
     asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
-      : <EmptyCanvas status={status} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+      : <EmptyCanvas status={status} last={last} error={unfinished} canEdit={canEdit} onRetry={retry} />
   );
 
   return (
@@ -333,7 +387,7 @@ export function PageStudio(props: PageStudioProps) {
 
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
         {restoreError && <p className="note-warn mx-5 mt-4">{sentence(lang, restoreError)}</p>}
-        <VersionList versions={props.versions} earlier={(before) => earlierVersions(deck.id, before)} current={props.versions[0]?.version ?? null} live={props.liveVersion} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} />
+        <VersionList versions={props.versions} earlier={(before) => earlierVersions(deck.id, before)} current={props.versions[0]?.version ?? null} live={props.liveVersion} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} paid={props.money !== null} />
       </Dialog>
 
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>

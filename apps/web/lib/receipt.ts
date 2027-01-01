@@ -1,11 +1,15 @@
 // What a customer is told about one piece of Allpage's writing: how much was read and written, what it took from the
 // balance and what that left. Shown by the studio, the connector and the balance page. Pure, no DB: the studio needs it too.
 import type { Lang } from "@/lib/i18n/core";
+import type { Message } from "@/lib/i18n/errors";
 
 /** Files that had words in them, their words, and the words written; stored with the message that asked (deck_messages.work). */
 export type Work = { files: number; read: number; wrote: number };
 /** `micros` was taken, `left` is the balance right after it. */
 export type Receipt = Work & { micros: number; left: number };
+
+/** What someone has left, about what one page costs them, whether little is left, and why nothing can be written with it. In micros. */
+export type Money = { left: number; from: number; to: number; low: boolean; short: Message | null };
 
 const HAN = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}";
 const LETTERS = `(?:(?![${HAN}])[\\p{L}\\p{N}\\p{M}])+`;

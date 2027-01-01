@@ -41,6 +41,7 @@ p[data-wd-new]:empty{min-height:1em}
 .wd-edit-bar button:hover{background:#3a3a3a}
 .wd-edit-bar input{all:unset;width:220px;padding:6px 10px;font-weight:400;color:#fff}
 .wd-edit-bar input::placeholder{color:#9a9a9a}
+@media (pointer:coarse){.wd-edit-bar input{font-size:16px}}
 @media print{.wd-edit-bar{display:none!important}}
 `;
 

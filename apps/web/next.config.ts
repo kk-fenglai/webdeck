@@ -13,8 +13,21 @@ const nextConfig: NextConfig = {
     // A form that is now the window for a new project, which ?new= opens with that kind chosen.
     { source: "/pages/new", destination: "/home?new=page", permanent: false },
   ],
+  // How an AI app finds out where to sign in; the standards fix these addresses.
+  rewrites: async () => [
+    ...["", "/api/mcp"].map((at) => ({ source: `/.well-known/oauth-protected-resource${at}`, destination: "/api/connect/resource" })),
+    { source: "/.well-known/oauth-authorization-server", destination: "/api/connect/server" },
+  ],
   // No answer of the API is a page to find in a search, whether it is a document, a picture or a PDF.
-  headers: async () => [{ source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }],
+  headers: async () => [
+    { source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
+    // Where someone lets an AI app in or hands files to it: no other site may show it in a frame, and no address with a request in it is passed on.
+    // Without form-action: browsers would hold the way back to the app against it.
+    { source: "/connect/:path*", headers: [
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }, { key: "X-Frame-Options", value: "DENY" },
+      { key: "Referrer-Policy", value: "strict-origin" }, { key: "X-Robots-Tag", value: "noindex" }, { key: "Cache-Control", value: "private, no-store" },
+    ] },
+  ],
   experimental: { serverActions: { bodySizeLimit: "60mb" } },
   serverExternalPackages: ["@sparticuz/chromium", "playwright-core", "pg", "@napi-rs/canvas"],
   // PDF export reads files from these packages by paths put together at run time, which file tracing cannot see, so they are

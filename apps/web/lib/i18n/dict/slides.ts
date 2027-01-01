@@ -69,6 +69,10 @@ export const REPORTS: Record<string, string> = {
   添加文件: "Add files",
   "生成中…": "Generating…",
   发送: "Send",
+  停止: "Stop",
+  正在停止: "Stopping",
+  已停止: "Stopped",
+  未能停止: "Couldn't stop",
   "AI 正在写": "The AI is writing",
   写好后会自动显示在这里: "The result appears here when it is done",
   上次没有写完: "The last request was not finished",
@@ -254,6 +258,10 @@ export const REPORTS: Record<string, string> = {
   "已回退到第 {n} 版。": "Restored version {n}.",
   "回退前的内容是第 {m} 版。": "What was here before is version {m}.",
   "回退到第 {n} 版@button": "Restore version {n}",
+  // the slide buttons on a phone
+  翻页: "Change slide",
+  上一页: "Previous slide",
+  下一页: "Next slide",
   // undo and redo
   "撤销@edit": "Undo",
   重做: "Redo",

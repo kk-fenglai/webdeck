@@ -164,7 +164,7 @@ export function describeAnswers(questions: readonly Question[], answers: Answers
 // theme-lint:off — styles drawn inside the user's page, which inherit its colours
 // Used in a shadow root, where the page's own rules for label, input, button or * do not reach. "all:unset" clears what they
 // set on the host itself and keeps what is inherited: the font and the text colour of the page around it.
-const RUNTIME_CSS = `:host{all:unset!important;display:flex!important;flex-wrap:wrap!important;gap:12px!important;align-items:flex-end!important;margin-top:24px!important}label{display:flex;flex-direction:column;gap:6px;flex:1 1 240px;min-width:0}input,button{font:inherit;color:inherit;letter-spacing:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;min-height:44px;box-sizing:border-box;padding:10px 14px;margin:0}input{width:100%}button{padding:10px 24px;cursor:pointer}button:disabled{opacity:.6;cursor:default}p{flex:1 1 100%;margin:0;min-height:1.5em}@media (max-width:480px){button{width:100%}}`;
+const RUNTIME_CSS = `:host{all:unset!important;display:flex!important;flex-wrap:wrap!important;gap:12px!important;align-items:flex-end!important;margin-top:24px!important}label{display:flex;flex-direction:column;gap:6px;flex:1 1 240px;min-width:0}input,button{font:inherit;color:inherit;letter-spacing:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;min-height:44px;box-sizing:border-box;padding:10px 14px;margin:0}input{width:100%}button{padding:10px 24px;cursor:pointer}button:disabled{opacity:.6;cursor:default}p{flex:1 1 100%;margin:0;min-height:1.5em}@media (pointer:coarse){input{font-size:max(1em,16px)}}@media (max-width:480px){button{width:100%}}`;
 // theme-lint:on
 
 const RUNTIME_TEXT = {

@@ -20,6 +20,8 @@ export type Refusal = { status: number; error?: object; headers?: Record<string,
 export const model = { answer: "", refuse: null as Refusal | null, usage: undefined as object | undefined, plain: { mode: "rewrite", edits: [], replyLang: "", reply: "" } as object, sent: [] as string[],
   /** What becomes of a call, by how many were sent since `sent` was emptied: no answer at all, half of one, or "busy, come back in half a minute". */
   stuck: (() => undefined) as (call: number) => "silent" | "half" | "busy" | undefined,
+  /** What happens elsewhere while the model writes its streamed answer. */
+  meanwhile: null as (() => Promise<unknown>) | null,
   /** Calls whose connection was closed from this side before they were answered. */
   brokenOff: 0 };
 /** The model answers a translation with what `answer` makes of each text, and leaves out those it makes undefined. */
@@ -35,7 +37,7 @@ export function translates(answer: (text: string) => string | undefined) {
 const server = createServer((req, res) => {
   let body = "";
   // a character of several bytes can arrive in two pieces
-  req.setEncoding("utf8").on("data", (d) => { body += d; }).on("end", () => {
+  req.setEncoding("utf8").on("data", (d) => { body += d; }).on("end", async () => {
     model.sent.push(body);
     const base = { id: "1", created: 0, model: "test" };
     const stuck = model.stuck(model.sent.length);
@@ -59,6 +61,7 @@ const server = createServer((req, res) => {
       res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", refusal: null, content: JSON.stringify(model.plain) } }], usage: model.usage }));
       return;
     }
+    await model.meanwhile?.();
     res.setHeader("content-type", "text/event-stream");
     res.end(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content: model.answer }, finish_reason: "stop" }] })}\n\ndata: ${JSON.stringify({ ...base, object: "chat.completion.chunk", choices: [], usage: model.usage })}\n\ndata: [DONE]\n\n`);
   });
@@ -122,12 +125,12 @@ export const GOOD = {
   page: '<!DOCTYPE html><html lang="zh-CN"><head><title>报价</title></head><body><h1>保温杯报价</h1></body></html>\n<reply-lang>zh-CN</reply-lang>\n<reply>写好了</reply>',
 };
 /** One turn, and what the model was sent for it. */
-export async function turn(kind: "slides" | "page", id: string, how: { answer?: string; retryOf?: string; slideIndex?: number | null } = {}) {
+export async function turn(kind: "slides" | "page", id: string, how: { message?: string; answer?: string; retryOf?: string; slideIndex?: number | null } = {}) {
   model.sent = [];
   model.answer = how.answer ?? GOOD[kind];
-  const { status, text } = await ask(loaded[kind], id, { message: "给客户做一份报价", attachments: [], retryOf: how.retryOf ?? null, ...(how.slideIndex === undefined ? {} : { slideIndex: how.slideIndex }) });
+  const { status, text } = await ask(loaded[kind], id, { message: how.message ?? "给客户做一份报价", attachments: [], retryOf: how.retryOf ?? null, ...(how.slideIndex === undefined ? {} : { slideIndex: how.slideIndex }) });
   assert.equal(status, 200, text);
-  assert.ok(model.sent.length, "the model was not called");
+  assert.ok(model.sent.length, `the model was not called: ${text}`);
   return { prompt: model.sent.join("\n"), events: text };
 }
 export const call = async (name: string, args: unknown, later: (work: () => Promise<void>) => void = () => {}) => {

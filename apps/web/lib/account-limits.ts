@@ -5,15 +5,19 @@ import type { Tx } from "@/lib/db";
 import { accountUsage, decks } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { msg } from "@/lib/i18n/errors";
+import { markAutoNamed } from "@/lib/project-name";
 
 export const NEW_PAGES_PER_DAY = 20;
 /** Pages someone may have Allpage's model write through the connector in an hour. */
 export const GENERATIONS_PER_HOUR = 20;
+/** Payment pages someone may open in an hour. */
+const PAYMENT_PAGES_PER_HOUR = 20;
 
 const HOUR_MS = 60 * 60_000;
 const LIMITS = {
   page: { most: NEW_PAGES_PER_DAY, windowMs: 24 * HOUR_MS, full: msg("limit.pages") },
   generation: { most: GENERATIONS_PER_HOUR, windowMs: HOUR_MS, full: msg("limit.generations") },
+  topup: { most: PAYMENT_PAGES_PER_HOUR, windowMs: HOUR_MS, full: msg("limit.topups") },
 };
 export type Limited = keyof typeof LIMITS;
 
@@ -33,9 +37,10 @@ export async function countUse(tx: Tx, userId: string, kind: Limited, now = Date
   if (!counted) throw new UserError(full);
 }
 
-/** The one way to make a project, so that none is made uncounted. A deleted one still counts. */
-export async function addDeck(tx: Tx, values: typeof decks.$inferInsert) {
+/** The one way to make a project, so that none is made uncounted. A deleted one still counts. `auto`: nobody chose the title. */
+export async function addDeck(tx: Tx, values: typeof decks.$inferInsert, { auto = false } = {}) {
   await countUse(tx, values.ownerId, "page");
   const [deck] = await tx.insert(decks).values(values).returning();
+  if (auto) await markAutoNamed(tx, deck);
   return deck;
 }

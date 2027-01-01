@@ -77,5 +77,14 @@ export async function countResetMail(email: string, headers: Headers): Promise<n
   return null;
 }
 
+/** How often each step of connecting an AI app may be taken in a window (lib/connect). `unknown`: secrets nobody has, from one network; `files`: requests that send files of one batch. */
+const CONNECT = { ask: 60, allow: 20, token: 30, unknown: 100, files: 30 };
+
+/** Counts a step of connecting an AI app, by who takes it. How many minutes to wait, or null. */
+export async function countConnect(step: keyof typeof CONNECT, who: string | Headers): Promise<number | null> {
+  const taken = await take(await keyedHash(JSON.stringify(["connect", step, typeof who === "string" ? who : network(clientIp(who))])), CONNECT[step]);
+  return "wait" in taken ? taken.wait : null;
+}
+
 /** For someone who just made the account with this address: what they tried before was no password of it. */
 export const forgetTries = async (at: Door): Promise<void> => { await db.delete(rateLimits).where(eq(rateLimits.key, await keyOf(at))).catch(uncounted); };

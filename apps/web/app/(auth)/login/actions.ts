@@ -4,13 +4,14 @@ import { redirect } from "next/navigation";
 import { AuthError, CredentialsSignin } from "next-auth";
 import { eq } from "drizzle-orm";
 import { isEmail, normalizeEmail } from "@/lib/account";
-import { MustWait, signIn, signInAnew, signsIn } from "@/lib/auth";
+import { MustWait, signIn, signInAnew, signsIn, toProvider } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { canMail } from "@/lib/email";
 import { CommitUnknown } from "@/lib/errors";
 import { getLang } from "@/lib/i18n/server";
 import { loginUrl, safeNext } from "@/lib/next-path";
+import { offered, PROVIDERS } from "@/lib/oauth/providers";
 import { hashUserPassword, PASSWORD_MIN } from "@/lib/password";
 import { mailPasswordLink } from "@/lib/password-mail";
 import { resetPassword } from "@/lib/password-reset";
@@ -18,7 +19,7 @@ import { accountDoor, forgetTries } from "@/lib/password-tries";
 import { tooManyTries } from "@/lib/too-many-tries";
 
 /** Why a form came back, and what was typed. Never the passwords, and nothing of it goes into the address. */
-export type LoginState = { error: string; email: string; name?: string } | null;
+export type LoginState = { error: string; email: string; name?: string; who?: string } | null;
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
@@ -45,6 +46,7 @@ export async function sendLink(_: LoginState, formData: FormData): Promise<Login
   redirect("/login?sent=1");
 }
 
+const WRONG = "邮箱或密码不正确。";
 /** Signs in; null when that worked, else what to say. */
 async function notSignedIn(email: string, password: string): Promise<string | null> {
   try {
@@ -52,7 +54,7 @@ async function notSignedIn(email: string, password: string): Promise<string | nu
     return null;
   } catch (e) {
     if (e instanceof MustWait) return tooManyTries(await getLang(), e.minutes, canMail() ? "mail" : "wait");
-    if (e instanceof CredentialsSignin) return "邮箱或密码不正确。";
+    if (e instanceof CredentialsSignin) return WRONG;
     if (e instanceof AuthError) return "现在不能登录，是 Allpage 这边出了问题，不是密码不对。请稍后再试。";
     throw e;
   }
@@ -61,8 +63,19 @@ async function notSignedIn(email: string, password: string): Promise<string | nu
 export async function passwordLogin(_: LoginState, formData: FormData): Promise<LoginState> {
   const email = normalizeEmail(field(formData, "email"));
   const error = await notSignedIn(email, field(formData, "password"));
+  const here = offered(await headers());
+  // the same words for every address, so that they say nothing about it
+  if (error === WRONG && here.length) return { error: "邮箱或密码不正确。如果以前用 {who} 登录，请点下方对应的按钮。", email, who: here.map((by) => PROVIDERS[by].name).join((await getLang()) === "zh" ? " 或 " : " or ") };
   if (error) return { error, email };
   redirect(safeNext(formData.get("next")));
+}
+
+/** On to Google or Microsoft, and from there back to `next`. */
+export async function continueWith(formData: FormData): Promise<void> {
+  const next = safeNext(formData.get("next")), by = offered(await headers()).find((p) => p === formData.get("by"));
+  if (!by) redirect(loginUrl(next));
+  const page = await toProvider(by, next);
+  redirect(page?.href ?? loginUrl(next, { oauth: "down", by }));
 }
 
 /** Why the new password typed twice cannot be one, or null. */
@@ -84,7 +97,8 @@ export async function register(_: LoginState, formData: FormData): Promise<Login
     .onConflictDoNothing({ target: users.email }).returning();
   if (!created) {
     const [existing] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.email, email)).limit(1);
-    return back(existing?.passwordHash ? "这个邮箱已经注册过了，请直接登录。" : "这个邮箱已有账号，但还没有密码。请到登录页点「忘记密码？」，用邮件里的链接设置。");
+    if (existing?.passwordHash) return back("这个邮箱已经注册过了，请直接登录。");
+    return back(offered(await headers()).length ? "这个邮箱已有账号，但还没有密码。请点你以前用的那个按钮登录，或者到登录页点「忘记密码？」，用邮件里的链接设置。" : "这个邮箱已有账号，但还没有密码。请到登录页点「忘记密码？」，用邮件里的链接设置。");
   }
   await forgetTries(accountDoor(email, 0, await headers()));
   await signIn("password", { email, password, redirect: false });
@@ -106,7 +120,7 @@ export async function setNewPassword(_: LoginState, formData: FormData): Promise
   const next = safeNext(formData.get("next")), password = field(formData, "password");
   const refused = passwordRefused(formData);
   if (refused) return { error: refused, email: "" };
-  const email = await resetPassword(field(formData, "token"), password, formData.has("revoke")).catch(async (e) => {
+  const email = await resetPassword(field(formData, "token"), password, { tokens: formData.has("revoke"), providers: formData.has("unbind") }).catch(async (e) => {
     if (e instanceof CommitUnknown) redirect(await signInAnew(next, "unknown"));
     throw e;
   });

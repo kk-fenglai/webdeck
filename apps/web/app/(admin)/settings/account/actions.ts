@@ -3,8 +3,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { and, eq, ne } from "drizzle-orm";
-import { signInAnew, signsIn } from "@/lib/auth";
-import { replacePassword } from "@/lib/account-password";
+import { signInAnew, signOut, signsIn, toProvider } from "@/lib/auth";
+import { replacePassword, unbind } from "@/lib/account-password";
 import { db, withTransaction } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { currentUser, requireMembership, requireSpace, type Membership } from "@/lib/tenant";
@@ -16,6 +16,9 @@ import type { Edits, FormSaved } from "@/lib/form-edits";
 import { profileFields } from "@/lib/form-fields";
 import { isEdits, saveForm, toWrite } from "@/lib/save-form";
 import { errorQuery, msg } from "@/lib/i18n/errors";
+import { loginUrl } from "@/lib/next-path";
+import { addedAt } from "@/lib/oauth/callback";
+import { ALL, offered, PROVIDERS } from "@/lib/oauth/providers";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
 import { mailPasswordLink } from "@/lib/password-mail";
@@ -61,12 +64,12 @@ export async function rememberLanguage(lang: Lang) {
 }
 
 /** The hash of the current password, once what was typed is found to be that password. Else why not: it is wrong, was wrong too often, here or on the sign-in page, or the account has none. */
-async function currentPassword(m: Membership, typed: string): Promise<{ hash: string } | { refused: "wrong" | "wait" | "none" }> {
+async function currentPassword(m: Membership, typed: string): Promise<{ hash: string; version: number } | { refused: "wrong" | "wait" | "none" }> {
   const [u] = await db.select({ passwordHash: users.passwordHash, sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, m.user.id)).limit(1);
   const hash = u?.passwordHash;
   if (!hash) return { refused: "none" };
   const tried = await tryPassword(accountDoor(m.user.email, u.sessionVersion, await headers()), () => verifyUserPassword(typed, hash));
-  return tried === "right" ? { hash } : { refused: tried === "wrong" ? "wrong" : "wait" };
+  return tried === "right" ? { hash, version: u.sessionVersion ?? 0 } : { refused: tried === "wrong" ? "wrong" : "wait" };
 }
 
 /** The account, if its password is still the one that was just checked: another device or a sign-in link may have ended it meanwhile. */
@@ -84,7 +87,7 @@ export async function setPassword(formData: FormData) {
   const passwordHash = await hashUserPassword(password);
   const changed = await withTransaction(async (tx) => {
     const [u] = await tx.select({ id: users.id }).from(users).where(sameSince(m.user.id, current)).for("update");
-    if (u) await replacePassword(tx, u.id, passwordHash, { tokens: formData.has("revoke") });
+    if (u) await replacePassword(tx, u.id, passwordHash, { tokens: formData.has("revoke"), providers: formData.has("unbind") });
     return !!u;
   }).catch(async (e) => {
     if (e instanceof CommitUnknown) redirect(await signInAnew(PAGE, "unknown"));
@@ -94,6 +97,37 @@ export async function setPassword(formData: FormData) {
   if (!(await signsIn(m.user.email, password))) redirect(await signInAnew(PAGE, "changed")); // this sign-in is over too
   revalidatePath(PAGE);
   redirect(`${PAGE}?saved=password`);
+}
+
+/** Adds Google or Microsoft to the account: after the password, on to their page. lib/oauth/callback does the rest when they come back. */
+export async function bindProvider(formData: FormData) {
+  const m = await requireMembership(), by = offered(await headers()).find((p) => p === formData.get("by"));
+  if (!by) redirect(PAGE);
+  const current = await currentPassword(m, String(formData.get("current") ?? ""));
+  if ("refused" in current) redirect(`${PAGE}?link=${current.refused}&by=${by}`);
+  const page = await toProvider(by, addedAt(by), { user: m.user.id, version: current.version });
+  if (!page) redirect(`${PAGE}?link=down&by=${by}`);
+  redirect(page.href);
+}
+
+/** Takes Google or Microsoft off the account. The password that was just typed is the way in that is left. */
+export async function unbindProvider(formData: FormData) {
+  const m = await requireMembership(), by = ALL.find((p) => p === formData.get("by"));
+  if (!by) redirect(PAGE);
+  const password = String(formData.get("current") ?? ""), current = await currentPassword(m, password);
+  if ("refused" in current) redirect(`${PAGE}?link=${current.refused}&by=${by}`);
+  const done = await withTransaction(async (tx) => {
+    const [u] = await tx.select({ id: users.id }).from(users).where(sameSince(m.user.id, current)).for("update");
+    if (u) await unbind(tx, u.id, PROVIDERS[by].authJs);
+    return !!u;
+  });
+  if (!done) redirect(`${PAGE}?link=wrong&by=${by}`);
+  if (!(await signsIn(m.user.email, password))) {
+    await signOut({ redirect: false });
+    redirect(loginUrl(PAGE));
+  }
+  revalidatePath(PAGE);
+  redirect(`${PAGE}?saved=unlinked&by=${by}`);
 }
 
 /** Mails the link that sets an account's first password to its sign-in address. What to say about the mail. */

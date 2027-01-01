@@ -2,9 +2,9 @@ import Link from "next/link";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invites } from "@/lib/db/schema";
-import { billing } from "@/lib/charging";
 import { balanceOf } from "@/lib/ledger";
 import { dollars } from "@/lib/receipt";
+import { showsBalance } from "@/lib/topup";
 import { requireMembership } from "@/lib/tenant";
 import { inviteEnds, inviteLink, type Invite } from "@/lib/invites";
 import { orgMembers } from "@/lib/notify";
@@ -36,7 +36,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const inviteNote = INVITE_NOTES.get(sp.saved ?? "");
   const isAdmin = m.member.role === "admin";
   const people = await orgMembers(m.org.id);
-  const balance = billing() ? await balanceOf(m.user.id) : 0;
+  const balance = showsBalance() ? await balanceOf(m.user.id) : 0;
   const orgImages = isAdmin ? await imagesThisMonth(m.org.id) : 0;
   const pending = isAdmin ? await db.select().from(invites).where(and(eq(invites.orgId, m.org.id), isNull(invites.acceptedAt))).orderBy(asc(invites.createdAt)) : [];
   const invited = pending.find((p) => p.id === sp.invite);
@@ -65,9 +65,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <span aria-hidden="true">→</span>
       </Link>
 
-      {billing() && (
+      {showsBalance() && (
         <Link href="/settings/balance" className="card mb-6 flex items-center justify-between gap-4 text-[14px]">
-          <span><span className="label block">{t("余额")}</span><span className="mt-1 block text-muted">{t("还剩 {amount}。看每一笔花费和充值。", { amount: dollars(balance) })}</span></span>
+          <span><span className="label block">{t("余额")}</span><span className="mt-1 block text-muted">{t(balance < 0 ? "余额是 {amount}。看每一笔花费和充值。" : "还剩 {amount}。看每一笔花费和充值。", { amount: dollars(balance) })}</span></span>
           <span aria-hidden="true">→</span>
         </Link>
       )}
@@ -85,11 +85,11 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* 品牌 */}
-        <section className="card space-y-5">
+        <section className="card min-w-0 space-y-5">
           <div><div className="label">{t("公司与品牌")}{!isAdmin && t("（仅管理员可改）")}</div><p className="mt-1 text-[14px] text-muted">{t("品牌色用于 Vault 主题的封面和强调色，所有业务员的方案统一。")}</p></div>
           {m.org.settings.personalOf && <p className="note">{t("这是个人空间，发出去的页面用你的名字署名。填上对外公司名并保存，就改用公司署名；已经发出的链接要重新发布。")}</p>}
           <SaveForm fields={brandFields(m.org)} labels={brandLabels} save={updateBrand.bind(null, space)} className="space-y-4">
-            <fieldset disabled={!isAdmin} className="space-y-4">
+            <fieldset disabled={!isAdmin} className="min-w-0 space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={t("公司名称（后台）")}><FormInput name="name" className="input" /></Field>
                 <Field label={t("对外公司名")}><FormInput name="companyName" className="input" /></Field>
@@ -107,17 +107,17 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         </section>
 
         {/* 团队 */}
-        <section className="card space-y-5">
+        <section className="card min-w-0 space-y-5">
           <div><div className="label">{t("团队")}</div><p className="mt-1 text-[14px] text-muted">{t("管理员看全公司的看板和方案；业务员只能改自己的方案。")}</p></div>
           <ul className="divide-y divide-line">
             {people.map(({ member, user }) => (
               <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
                 <div><span className="font-medium">{user.name || user.email}</span> <span className="text-muted">{user.email}</span></div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {isAdmin && member.id !== m.member.id ? (
                     <>
-                      <form action={setRole.bind(null, space)} className="flex items-center gap-1"><input type="hidden" name="memberId" value={member.id} /><select name="role" defaultValue={member.role} className="input !w-auto !py-1 text-[14px]"><option value="rep">{t("业务员")}</option><option value="admin">{t("管理员")}</option></select><button className="btn-ghost h-8" type="submit">{t("改")}</button></form>
-                      <form action={removeMember.bind(null, space)}><input type="hidden" name="memberId" value={member.id} /><ConfirmButton confirm={t("移除 {email}？其方案会保留。再请回来时，要重新分部门、重新授权，群机器人和访问令牌也要重新添加。", { email: user.email ?? "" })} className="btn-ghost h-8" type="submit">{t("移除")}</ConfirmButton></form>
+                      <form action={setRole.bind(null, space)} className="flex flex-wrap items-center gap-1"><input type="hidden" name="memberId" value={member.id} /><select name="role" defaultValue={member.role} className="input !w-auto max-w-full !py-1 text-[14px]"><option value="rep">{t("业务员")}</option><option value="admin">{t("管理员")}</option></select><button className="btn-ghost h-8" type="submit">{t("改")}</button></form>
+                      <form action={removeMember.bind(null, space)}><input type="hidden" name="memberId" value={member.id} /><ConfirmButton confirm={t("移除 {email}？其方案会保留。再请回来时，要重新分部门、重新授权，群机器人、访问令牌和 AI 应用的连接也要重新添加。", { email: user.email ?? "" })} className="btn-ghost h-8" type="submit">{t("移除")}</ConfirmButton></form>
                     </>
                   ) : <span className="pill">{t(member.role === "admin" ? "管理员" : "业务员")}</span>}
                 </div>

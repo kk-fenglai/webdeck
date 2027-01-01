@@ -58,16 +58,18 @@ export const ERRORS = {
 
   // what one account may use (lib/account-limits); they name no number and no plan
   "balance.low": {
-    zh: "余额不够，Allpage 的 AI 没有开始写。请到「设置 → 余额」充值，再试一次。你也可以让自己的 AI 写好网页，免费粘贴进来。",
-    en: "Your balance is too low, so Allpage's AI did not start. Add money under Settings → Balance, then try again. You can also have your own AI write the page and paste it in for free.",
+    zh: "余额不够，Allpage 的 AI 写不了。请到「[设置 → 余额](/settings/balance)」充值，再试一次。你也可以让自己的 AI 写好网页，[免费粘贴进来](/pages/import)。",
+    en: "Your balance is too low for Allpage's AI to write. Add money under [Settings → Balance](/settings/balance), then try again. You can also have your own AI write the page and [paste it in for free](/pages/import).",
   },
   "limit.pages": { zh: "今天不能再新建了，请明天再试。", en: "You can't create any more pages today. Please try again tomorrow." },
   "limit.generations": { zh: "Allpage 现在不能再为你写新网页，请过一会儿再试。", en: "Allpage can't write another page for you right now. Please try again later." },
+  "limit.topups": { zh: "现在不能再打开付款页，请过一会儿再试。", en: "You can't open another payment page right now. Please try again later." },
 
   // publishing and sharing
   "publish.external": { zh: "公司或部门空间不允许对外分享", en: "External sharing is turned off for the company or department space" },
   "publish.forbidden": { zh: "没有发布的权限", en: "You don't have permission to publish" },
   "publish.manage": { zh: "只有可管理的人能生成对外链接", en: "Only people who can manage this report can create a public link" },
+  "expiry.past": { zh: "有效期不能早于今天", en: "Choose today or a later date" },
   "share.collaborator": { zh: "协作者无效", en: "Invalid collaborator" },
   "share.visibility": { zh: "可见范围无效", en: "Invalid visibility" },
   "share.forbidden": { zh: "没有添加协作者的权限", en: "You don't have permission to add collaborators" },
@@ -140,6 +142,7 @@ export const ERRORS = {
   aborted: { zh: "这次中途停止了，没有保存，请再试一次", en: "This was stopped before it finished, and nothing was saved. Please try again." },
   timeout: { zh: "这次修改太久了，没有保存，请换个简单点的说法再试", en: "This change took too long and was not saved. Try asking for something simpler." },
   "turn.forbidden": { zh: "没有修改权限", en: "You don't have edit access" },
+  "turn.stopOther": { zh: "不能停止别人发起的修改", en: "You can't stop a turn started by someone else" },
   "turn.request": { zh: "请求失败（{status}）", en: "Request failed ({status})" },
   "turn.connection": { zh: "连接中断", en: "Connection lost" },
   "turn.tooLong": {
@@ -193,6 +196,12 @@ export const ERRORS = {
   "upload.missing": { zh: "文件没有上传成功，请重试", en: "The file did not arrive. Please try again" },
   "upload.none": { zh: "请先选择文件", en: "Choose a file first" },
   "upload.unanswered": { zh: "没有收到结果，不能确定有没有收到。请刷新页面，资料列表里没有它，再重新上传", en: "We didn't hear back, so we can't tell whether this file arrived. Refresh the page, and upload it again only if it isn't in the list" },
+  "upload.full": { zh: "这次已经收了 {n} 个文件，不能再加了", en: "This upload already has {n} files, so no more can be added" },
+  "upload.expired": { zh: "这个链接已经过期。回到你的 AI 应用，让它给一个新链接", en: "This link has expired. Go back to your AI app and ask it for a new link" },
+  "upload.ended": { zh: "AI 应用的连接已经断开。请重新连接 Allpage，再要一个新链接", en: "The AI app is no longer connected. Connect Allpage again and ask for a new link" },
+  "upload.otherAccount": { zh: "现在登录的是另一个账号。请刷新页面", en: "You are signed in with a different account now. Refresh the page" },
+  "upload.wait": { zh: "试的次数太多。请等 {n} 分钟再传", en: "Too many tries. Wait {n} min and add it again" },
+  "upload.unsure": { zh: "没有收到结果，不确定有没有收到这个文件", en: "We didn't hear back, so we can't tell whether this file arrived" },
   "upload.name": { zh: "文件没有名字", en: "A file name is required" },
   "upload.empty": { zh: "文件是空的", en: "The file is empty" },
   "upload.tooBig": { zh: "文件超过 {n}MB", en: "The file is over {n} MB" },
@@ -228,6 +237,7 @@ export const ERRORS = {
   "file.picture": { zh: "图片超过 {n}MB，请压缩后再上传", en: "the picture is over {n} MB. Compress it and upload it again" },
   "file.onlyPictures": { zh: "文件里只有图片或扫描页，没有读出文字", en: "the file holds only pictures or scanned pages, and no text could be read from them" },
   "file.noText": { zh: "文件里没有读到文字", en: "no text was found in the file" },
+  "file.tooManyCells": { zh: "表格超过 {max} 个单元格，放不下，请拆分后再上传", en: "the spreadsheet has over {max} cells and does not fit. Split it and upload again" },
   "file.drm": { zh: "这本电子书有版权保护（DRM），读不出文字", en: "this e-book is rights-managed (DRM) and its text cannot be read" },
 
   // what a file's product cards were made without (kept with the file, which was read)
@@ -239,6 +249,7 @@ export const ERRORS = {
   "source.busy": { zh: "AI 正在写，已经读过这个文件了。等它写完再移除", en: "The AI is writing and has already read this file. Remove it when the AI has finished" },
   "source.remove": { zh: "没有移除，AI 还会读到这个文件。请再试一次", en: "The file was not removed, and the AI can still read it. Please try again" },
   "source.gone": { zh: "有文件已经从素材里移除，所以没有发给 AI。剩下的内容还在输入框里，确认后再发一次", en: "A file has been removed from the sources, so nothing was sent to the AI. The rest is still in the box: check it and send it again" },
+  "source.tooLong": { zh: "「{name}」放不下，材料合计超出上限，没有开始写", en: "“{name}” does not fit within the total material limit, so nothing was started" },
   "source.choice": { zh: "没有记住你的选择，请再试一次", en: "Your choice was not saved. Please try again" },
 
   // why a number or chart the AI wrote was left out; follows "「…」没有采用："
@@ -392,9 +403,22 @@ function fromSentence(s: string, depth = 0): Message | null {
 /** What a stored `error` says. A sentence from an earlier version calls the product by its former name. */
 export const storedMessage = (raw: string): Message => unpack(raw) ?? fromSentence(raw.replaceAll("WebDeck", "Allpage")) ?? UNKNOWN;
 
-/** The sentence a person reads. What is not a known message reads as "unknown", even when a cast let it through the types. */
-export function sentence(lang: Lang, m: Message): string {
+/** A link in an entry above, as "[words](/address)". */
+const LINK = /\[([^\]]+)\]\((\/[\w/-]*)\)/;
+
+/**
+ * The sentence a person reads, in parts: words, and links with their address (components/said.tsx draws them). What is not
+ * a known message reads as "unknown", even when a cast let it through the types. A link is only ever one written above:
+ * parameters are filled in afterwards.
+ */
+export function sentenceParts(lang: Lang, m: Message): { words: string; href?: string }[] {
   const { code, params } = readMessage(m) as { code: ErrorCode; params?: Record<string, unknown> };
-  return ERRORS[code][lang].replace(/\{(\w+)\}/g, (_, name: string) => (kindOf(name) === "message" ? sentence(lang, params![name] as Message)
+  const filled = (s: string) => s.replace(/\{(\w+)\}/g, (_, name: string) => (kindOf(name) === "message" ? sentence(lang, params![name] as Message)
     : kindOf(name) === "names" ? (params![name] as string[]).join(lang === "zh" ? "、" : ", ") : String(params![name])));
+  // words, a link's words, its address, words, …
+  const pieces = ERRORS[code][lang].split(LINK);
+  return pieces.flatMap((s, i) => (i % 3 === 2 ? [] : [{ words: filled(s), ...(i % 3 === 1 ? { href: pieces[i + 1] } : {}) }]));
 }
+
+/** The same as plain text, for whatever cannot show a link. */
+export const sentence = (lang: Lang, m: Message): string => sentenceParts(lang, m).map((p) => p.words).join("");

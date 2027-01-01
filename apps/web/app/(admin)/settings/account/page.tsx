@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { notifyChannels } from "@/lib/db/schema";
 import { liveTokens } from "@/lib/api-auth";
+import { latestUsed, liveConnections } from "@/lib/connect/connections";
 import { isPersonal } from "@/lib/spaces";
 import { currentUser, requireMembership } from "@/lib/tenant";
 import { PASSWORD_MIN } from "@/lib/password";
@@ -15,18 +16,21 @@ import { InSpace } from "@/components/shell/in-space";
 import { ApiTokens } from "@/components/api-tokens";
 import { withContact } from "@/components/contact";
 import { PasswordLinkForm } from "@/components/password-link";
-import { RevokeTokens, tokenList } from "@/components/revoke-tokens";
+import { RevokeTokens, tokenList, UnbindProviders } from "@/components/revoke-tokens";
 import { DialogButton, SettingsRow, SettingsSection, SubmitOnChange, Switch, smallBtn } from "@/components/settings-list";
 import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { profileFields } from "@/lib/form-fields";
 import { errorInUrl, msg, sentence } from "@/lib/i18n/errors";
 import { loginUrl } from "@/lib/next-path";
+import { boundTo, namesOf } from "@/lib/oauth/accounts";
+import { ALL, offered, PROVIDERS } from "@/lib/oauth/providers";
+import { ProviderMark } from "@/components/provider-buttons";
 import { appUrl } from "@/lib/urls";
 import { mayManageRobot, robotAddress, ROBOT_KEYWORD, testNote, WRONG_ADDRESS } from "@/lib/webhook";
 import { mailAlertsOn } from "@/lib/notify";
 import { imagesThisMonth } from "@/lib/pages/images";
 import { addChannel, removeChannel, testChannel, toggleEmail } from "../actions";
-import { cancelEmailChange, requestEmailChange, setLanguage, setPassword, updateProfile } from "./actions";
+import { bindProvider, cancelEmailChange, requestEmailChange, setLanguage, setPassword, unbindProvider, updateProfile } from "./actions";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("个人账号") }; }
 export const dynamic = "force-dynamic";
@@ -40,6 +44,14 @@ const EMAIL_NOTES: Record<string, string> = {
   send: "确认邮件发送失败，请稍后再试。",
   unsure: "不确定确认邮件有没有发出去。请先看看新邮箱，也看看垃圾邮件；没有收到，就取消修改后再试一次。",
 };
+/** Why Google or Microsoft was not added. A wrong password is said in the dialog instead. */
+const LINK_NOTES: Record<string, string> = {
+  down: "现在连不上 {who}，没有绑定。请稍后再试。",
+  cancelled: "你在 {who} 那边取消了，没有绑定。",
+  failed: "没有绑定 {who}。请再试一次。",
+  taken: "这个 {who} 账号已经绑定在另一个 Allpage 账号上，所以没有绑定。要换到这里：先退出，用这个 {who} 账号登录，在「个人账号」按提示解绑它，再回到这个账号绑定。",
+  already: "你已经绑定了一个 {who} 账号。要换一个，请先解绑。",
+};
 /** Notes that mean no change was asked for: shown inside the reopened dialog, not above the page. Once one waits to be confirmed there is no dialog. */
 const EMAIL_FAILURES = new Set(["wrong", "wait", "invalid", "same", "taken"]);
 
@@ -52,12 +64,17 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const isAdmin = m.member.role === "admin";
   const hasPassword = Boolean(me?.passwordHash);
   const pending = hasPassword && me?.pendingEmail && me.pendingEmailExpires && me.pendingEmailExpires > new Date() ? me.pendingEmail : null;
-  const wait = sp.pw === "wait" || sp.em === "wait" ? await waitFor(accountDoor(m.user.email, me?.sessionVersion, await headers())) : null;
+  const wait = sp.pw === "wait" || sp.em === "wait" || sp.link === "wait" ? await waitFor(accountDoor(m.user.email, me?.sessionVersion, await headers())) : null;
   const waits = wait && tooManyTries(lang, wait, "wait");
   const pwError = sp.pw === "wait" ? waits : sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
   const emailNote = sp.em === "wait" ? waits : sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
+  const linkBy = ALL.find((p) => p === sp.by), linkNote = linkBy && sp.link && LINK_NOTES[sp.link] ? t(LINK_NOTES[sp.link], { who: PROVIDERS[linkBy].name }) : null;
+  const linkError = sp.link === "wait" ? waits : sp.link === "wrong" ? t("Allpage 的当前密码不正确。") : null;
   const tested = testNote(sp.test, lang, t);
-  const tokens = await liveTokens(m.user.id);
+  const [tokens, apps] = await Promise.all([liveTokens(m.user.id), liveConnections(m.user.id)]), latest = latestUsed(apps);
+  const bound = await boundTo(m.user.id), who = namesOf(bound), here = offered(await headers());
+  // only what is so now, whatever the address says
+  const linkDone = linkBy && sp.saved === (bound.includes(linkBy) ? "linked" : "unlinked") ? t(sp.saved === "linked" ? "已绑定 {who}。以后可以直接用它登录。" : "已解绑 {who}。不能再用它登录这个账号。", { who: PROVIDERS[linkBy].name }) : null;
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
   const emailOn = mailAlertsOn(channels, m.user.id);
   const myImages = await imagesThisMonth(m.org.id, m.user.id);
@@ -78,9 +95,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     <InSpace space={space}>
       <div className="mx-auto max-w-[720px]">
         <PageHeader title={t("个人账号")} eyebrow={m.user.email}>{t("你的资料、登录方式、界面语言和提醒。")}</PageHeader>
-        {sp.saved && <p className="mb-6 note">{t("已保存。")}</p>}
+        {sp.saved && <p className="mb-6 note">{linkDone ?? t("已保存。")}</p>}
         {error && !notAdded && <p className="mb-6 note-warn">{sentence(lang, error)}</p>}
         {emailNote && !emailFailed && <p className="mb-6 note">{emailNote}</p>}
+        {linkNote && <p role="alert" className="mb-6 note-warn">{linkNote}</p>}
         {tested && <p className="mb-6 note">{tested}</p>}
 
         <SettingsSection title={t("常规")} description={t("同事在工程和看板里看到你的名字。个人空间发出去的页面也用它署名。")}>
@@ -136,7 +154,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             <DialogButton label={t(hasPassword ? "修改" : "设置")} title={t(hasPassword ? "修改密码" : "设置密码")} defaultOpen={Boolean(pwError) || sp.pw === "none"}>
               {hasPassword ? (
                 <form action={setPassword} className="space-y-5">
-                  <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。")}</p>
+                  <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。登录连接的 AI 应用也要重新连接。")}</p>
                   {pwError && <p className="note-warn">{pwError}</p>}
                   <div>
                     <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>
@@ -145,16 +163,45 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                   <Field label={t("新密码（至少 {n} 位）", { n: PASSWORD_MIN })}><input name="password" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
                   <Field label={t("确认新密码")}><input name="confirm" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
                   <RevokeTokens t={t} tokens={tokenList(tokens, t, fmtDate)} />
+                  <UnbindProviders t={t} who={who} />
                   <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t("修改密码")}</button></div>
                 </form>
               ) : (
                 <div className="space-y-5">
-                  <p className="text-[13px] leading-[1.5] text-muted">{t("为了确认是你本人，我们会把一个链接发到 {email}。打开链接就能设置密码。保存后，其他设备都要重新登录。", { email: m.user.email })}</p>
+                  <p className="text-[13px] leading-[1.5] text-muted">{t("为了确认是你本人，我们会把一个链接发到 {email}。打开链接就能设置密码。保存后，其他设备都要重新登录，登录连接的 AI 应用也要重新连接。", { email: m.user.email })}</p>
+                  {!me?.emailVerified && <UnbindProviders t={t} who={who} goes />}
                   <PasswordLinkForm />
                 </div>
               )}
             </DialogButton>
           </SettingsRow>
+          {ALL.filter((p) => bound.includes(p) || here.includes(p)).map((p) => {
+            const name = PROVIDERS[p].name, on = bound.includes(p), title = t(on ? "解绑 {who}" : "绑定 {who}", { who: name });
+            return (
+              <SettingsRow key={p} label={<span className="flex items-center gap-2"><ProviderMark by={p} />{name}</span>} sub={on ? t("可以直接用 {who} 账号登录。", { who: name }) : null}>
+                <span className="text-text">{t(on ? "已绑定" : "未绑定")}</span>
+                <DialogButton label={t(on ? "解绑" : "绑定")} title={title} defaultOpen={linkBy === p && (Boolean(linkError) || sp.link === "none")}>
+                  {hasPassword ? (
+                    <form action={on ? unbindProvider : bindProvider} className="space-y-5">
+                      <input type="hidden" name="by" value={p} />
+                      <p className="text-[13px] leading-[1.5] text-muted">{on
+                        ? t("解绑后不能再用 {who} 登录，要用密码或邮件链接。其他设备都要重新登录，这台设备不用。登录连接的 AI 应用也要重新连接。", { who: name })
+                        : t("输入 Allpage 的当前密码后，会去 {who} 选择账号，再回到这里。绑定后就能直接用它登录，原来的登录办法照常可用。", { who: name })}</p>
+                      {linkError && <p className="note-warn">{linkError}</p>}
+                      <Field label={t("Allpage 的当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>
+                      <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{title}</button></div>
+                    </form>
+                  ) : (
+                    <div className="space-y-5">
+                      <p className="text-[13px] leading-[1.5] text-muted">{t(on ? "解绑前请先设置密码，不然以后可能进不了账号。我们会把设置密码的链接发到 {email}。" : "绑定前请先设置密码，这样别人就算用了你已登录的设备，也不能绑上他自己的账号。我们会把设置密码的链接发到 {email}。", { email: m.user.email })}</p>
+                      {!me?.emailVerified && <UnbindProviders t={t} who={who} goes />}
+                      <PasswordLinkForm />
+                    </div>
+                  )}
+                </DialogButton>
+              </SettingsRow>
+            );
+          })}
         </SettingsSection>
 
         <SettingsSection title={t("我的提醒")} description={t("有人首次打开你发布的内容时，60 秒内通知你。")}>
@@ -188,7 +235,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
           </SettingsRow>
         </SettingsSection>
 
-        <ApiTokens space={space} endpoint={appUrl("/api/mcp")} tokens={tokens.filter((k) => k.orgId === space).map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
+        <ApiTokens apps={apps.map((a) => ({ id: a.id, app: a.app, space: a.space, createdAt: fmtDate(a.createdAt), lastUsedAt: a.lastUsedAt ? fmtDate(a.lastUsedAt) : null, latest: a.id === latest }))} space={space} endpoint={appUrl("/api/mcp")} tokens={tokens.filter((k) => k.orgId === space).map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
       </div>
     </InSpace>
   );
