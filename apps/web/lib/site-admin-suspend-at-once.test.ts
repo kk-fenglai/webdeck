@@ -38,7 +38,7 @@ async function seedTarget() {
 beforeEach(async () => {
   if (skip) return;
   process.env.SITE_ADMIN_EMAILS = "admin@example.com";
-  process.env.ANTHROPIC_API_KEY = "test-key";
+  process.env.OPENAI_API_KEY = "test-key";
 });
 
 test("two concurrent suspendUser calls succeed once, return 409 conflict once, and write one audit log", { skip }, async () => {
