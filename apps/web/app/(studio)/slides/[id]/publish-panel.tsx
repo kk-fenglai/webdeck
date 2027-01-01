@@ -85,10 +85,14 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
     <div className="group space-y-5 px-5 py-5">
       {live && outdated && (
         <SaveForm key="update" save={actions.publish.bind(null, timeZone)} fields={{}} labels={{}} className="space-y-3">
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface py-3 pl-4 pr-3">
-            <p className="text-sm font-semibold">{t("客户看到的还是旧的。")}</p>
+          {!expired ? (
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface py-3 pl-4 pr-3">
+              <p className="text-sm font-semibold">{t("客户看到的还是旧的。")}</p>
+              <SaveButton className="btn-primary h-9 shrink-0 px-4" pendingLabel={t("发布中…")}>{t("发布更新")}</SaveButton>
+            </div>
+          ) : (
             <SaveButton className="btn-primary h-9 shrink-0 px-4" pendingLabel={t("发布中…")}>{t("发布更新")}</SaveButton>
-          </div>
+          )}
           {warnings}
         </SaveForm>
       )}

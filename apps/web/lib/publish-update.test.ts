@@ -272,4 +272,13 @@ for (const kind of KINDS) {
     assert.equal(afterOrgRename.siteName, "Renamed Corp");
     assert.ok(afterOrgRename.ogDesc?.includes("Renamed Corp"));
   });
+
+  test(`${kind}: an expired outdated link keeps "Publish update" without saying readers see the old version`, async () => {
+    await project(kind, "changed", { expiresAt: new Date("2020-01-31T12:00:00Z") });
+    const w = await opened(kind), text = w.root().textContent;
+    assert.ok(!text.includes(STALE), "must not claim readers see the old version when link is expired");
+    assert.equal(count(text, "Publish update"), 1);
+    await w.press("Publish update");
+    assert.match(await online(), /Second/);
+  });
 }
