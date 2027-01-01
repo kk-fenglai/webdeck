@@ -224,8 +224,7 @@ function indexedRows(text: string): { r: number; cells: string[] }[] {
 }
 const tableRows = (text: string): string[][] => indexedRows(text).map((x) => x.cells);
 
-const NOTE_PREFIX = /^(?:注|备注|说明|提示|注意|温馨提示|条款|付款|交货|有效期|报价说明|价格说明|报价日期|日期|联系人|电话|邮箱|地址|公司|以上|以下|本报价|此报价|notes?|remarks?|terms?|conditions?|validity|payment|attention|notice|disclaimer|date|contact|tel|email|address|company|p\.?s\.?)\s*(?:[:：、.，,。\s]|$)/i;
-const NOTE_SENTENCE = /[。！？!?]/;
+const NOTE_LABEL = /^(?:注|备注|说明|提示|注意|温馨提示|notes?|remarks?|disclaimer|p\.?s\.?)\s*(?:[:：、.，,。\s]|$)/i;
 
 function parseMerges(merges?: string[]): XLSX.Range[] {
   if (!merges?.length) return [];
@@ -234,27 +233,35 @@ function parseMerges(merges?: string[]): XLSX.Range[] {
   });
 }
 
-function isMissedProductRow(
+/**
+ * Whether a row without its own model cell is structurally a product row, shared by vertical-merge inheritance and
+ * missed-row counting: not a total/subtotal, not a merged sub-header, not a note row, and fills enough open columns.
+ */
+function isProductRow(
   row: string[],
   bi: number,
   r: number,
-  header: string[],
   open: string[],
+  iModel: number,
   headerExcelRow: number,
   sheetMerges: XLSX.Range[],
+  mergedValue: (r: number, col: number) => string,
 ): boolean {
   if (row.some((c) => c && isTotal(c))) return false;
   if (
     bi === 0
     && row.every((c) => !/\d/.test(c))
-    && (row.some((c, i) => c && !header[i]) || sheetMerges.some((m) => m.s.r === headerExcelRow && m.e.r >= r))
+    && sheetMerges.some((m) => m.s.r === headerExcelRow && m.e.r >= r)
   ) return false;
-  const openValues = open.flatMap((h, i) => (h && row[i] ? [row[i]] : []));
-  const minCells = Math.max(header.length, row.length) <= 2 ? 1 : 2;
-  if (openValues.length < minCells) return false;
+  const openCols = open.flatMap((h, i) => (h && i !== iModel ? [i] : []));
+  const ownOpen = openCols.flatMap((i) => (row[i] ? [row[i]] : []));
+  if (!ownOpen.length) return false;
+  const mergedNonModel = open.reduce((n, _, i) => n + (i !== iModel && mergedValue(r, i) ? 1 : 0), 0);
+  const unmergedNonModelCols = Math.max(open.length, row.length) - 1 - mergedNonModel;
+  const ownNonModel = row.filter((c, i) => c && i !== iModel).length;
+  if (unmergedNonModelCols >= 2 && ownNonModel < 2) return false;
   const first = row.find(Boolean) ?? "";
-  if (NOTE_PREFIX.test(headerText(first))) return false;
-  if (openValues.some((v) => NOTE_PREFIX.test(headerText(v)) || NOTE_SENTENCE.test(v))) return false;
+  if (NOTE_LABEL.test(headerText(first))) return false;
   return true;
 }
 
@@ -333,26 +340,27 @@ function readTables(pages: PageText[], kept: string[]): Extraction {
     const known = new Set([iModel, iName, iPrice, iMoq, iLead, iCerts, iPack, iCat].filter((i) => i >= 0));
     for (let bi = 0; bi < body.length; bi++) {
       const { r, cells: row } = body[bi];
-      const ownModel = row[iModel] || mergedValue(r, iModel);
-      const code = row[iCode] || mergedValue(r, iCode);
-      const hasCode = code && !isTotal(row[iName] ?? "") && (row[iCode] ? row.filter(Boolean).length >= 2 : row.some((c, i) => i !== iCode && Boolean(c)));
+      const ownModel = row[iModel];
+      const hasOwnCode = iCode >= 0 && Boolean(row[iCode]) && !isTotal(row[iName] ?? "") && row.filter(Boolean).length >= 2;
       // A row with its own model is a product whatever its other cells say: TOTAL is also a brand.
-      const model = ownModel || (hasCode ? code : "");
+      let model = ownModel || (hasOwnCode ? row[iCode] : "");
       if (!model) {
-        if (isMissedProductRow(row, bi, r, header, open, headerExcelRow, sheetMerges)) noModel++;
-        continue;
+        if (!isProductRow(row, bi, r, open, iModel, headerExcelRow, sheetMerges, mergedValue)) continue;
+        model = mergedValue(r, iModel) || mergedValue(r, iCode);
+        if (!model) { noModel++; continue; }
       }
       if (isTotal(model)) continue;
-      const src = { page: p.page, quote: row.filter((c, i) => c && open[i]).join(" | ").slice(0, 120) };
-      const specs = open.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !known.has(i) && row[i]).map(({ h, i }) => ({ key: h, value: row[i], source: src }));
-      for (const [i, name] of asked) if (row[i]) specs.push({ key: name, value: row[i], source: { page: p.page, quote: `${model} | ${row[i]}`.slice(0, 120) } });
+      const cell = (i: number) => (i >= 0 ? row[i] || mergedValue(r, i) : "");
+      const src = { page: p.page, quote: open.flatMap((h, i) => (h && cell(i) ? [cell(i)] : [])).join(" | ").slice(0, 120) };
+      const specs = open.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !known.has(i) && cell(i)).map(({ h, i }) => ({ key: h, value: cell(i), source: src }));
+      for (const [i, name] of asked) if (cell(i)) specs.push({ key: name, value: cell(i), source: { page: p.page, quote: `${model} | ${cell(i)}`.slice(0, 120) } });
       const card: ExtractedCardT = {
-        model, name: iName >= 0 && row[iName] ? row[iName] : model, category: iCat >= 0 ? row[iCat] || null : null, description: null, specs,
-        priceRange: iPrice >= 0 && row[iPrice] ? { value: priceText(row[iPrice], header[iPrice]), source: src } : null,
-        moq: iMoq >= 0 && row[iMoq] ? { value: row[iMoq], source: src } : null,
-        certs: iCerts >= 0 && row[iCerts] ? { value: row[iCerts].split(/[,，;/、]/).map((s) => s.trim()).filter(Boolean), source: src } : null,
-        leadTime: iLead >= 0 && row[iLead] ? { value: row[iLead], source: src } : null,
-        packing: iPack >= 0 && row[iPack] ? { value: row[iPack], source: src } : null,
+        model, name: cell(iName) || model, category: iCat >= 0 ? cell(iCat) || null : null, description: null, specs,
+        priceRange: iPrice >= 0 && cell(iPrice) ? { value: priceText(cell(iPrice), header[iPrice]), source: src } : null,
+        moq: iMoq >= 0 && cell(iMoq) ? { value: cell(iMoq), source: src } : null,
+        certs: iCerts >= 0 && cell(iCerts) ? { value: cell(iCerts).split(/[,，;/、]/).map((s) => s.trim()).filter(Boolean), source: src } : null,
+        leadTime: iLead >= 0 && cell(iLead) ? { value: cell(iLead), source: src } : null,
+        packing: iPack >= 0 && cell(iPack) ? { value: cell(iPack), source: src } : null,
       };
       if (news(card)) out.push(card);
     }

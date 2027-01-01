@@ -388,3 +388,81 @@ test("re-extracting an old Excel file stored without merge metadata does not gue
   assert.equal((await cardsOf(id)).length, 1);
   assert.equal((await fileOf(id)).error?.code, "cards.noModel");
 });
+
+test("a vertical model merge covering a subtotal or section heading never creates a fake card", async () => {
+  const subtotalInName = await upload(await sheet([
+    ["型号", "品名", "规格", "价格"],
+    ["K-1", "电锯", "A", 10],
+    ["", "电锯", "B", 20],
+    ["", "小计", "", 30],
+    ["K-2", "刨床", "C", 40],
+  ], ["A2:A4"]), "xlsx");
+  assert.deepEqual((await cardsOf(subtotalInName)).map((c) => [c.model, c.name, c.priceRange?.value]), [
+    ["K-1", "电锯", "10"], ["K-1", "电锯", "20"], ["K-2", "刨床", "40"],
+  ]);
+  assert.equal((await fileOf(subtotalInName)).error, null);
+
+  const subtotalInSpec = await upload(await sheet([
+    ["型号", "品名", "规格", "价格"],
+    ["K-1", "电锯", "A", 10],
+    ["", "电锯", "B", 20],
+    ["", "", "合计", 30],
+    ["K-2", "刨床", "C", 40],
+  ], ["A2:A4"]), "xlsx");
+  assert.equal((await cardsOf(subtotalInSpec)).length, 3);
+  assert.equal((await fileOf(subtotalInSpec)).error, null);
+
+  const sectionHeading = await upload(await sheet([
+    ["型号", "品名", "规格", "价格"],
+    ["K-1", "电锯", "A", 10],
+    ["", "二、配件系列", "", ""],
+    ["", "电锯", "B", 20],
+    ["K-2", "刨床", "C", 40],
+  ], ["A2:A4"]), "xlsx");
+  assert.deepEqual((await cardsOf(sectionHeading)).map((c) => [c.model, c.name, c.priceRange?.value]), [
+    ["K-1", "电锯", "10"], ["K-1", "电锯", "20"], ["K-2", "刨床", "40"],
+  ]);
+  assert.equal((await fileOf(sectionHeading)).error, null);
+});
+
+test("missed product rows with sentence punctuation, lead time, or no digits on the first row are still reported", async () => {
+  const periodRemark = await upload(await csv("型号,品名,价格,备注\nK-1,电锯,10,适合小厂。\n,刨床,20,适合大厂。\n,钻床,30,适合大厂。\n"), "csv");
+  assert.equal((await cardsOf(periodRemark)).length, 1);
+  assert.match(await said(periodRemark, "zh"), /2 行没有型号/);
+
+  const bangInName = await upload(await csv("Model,Name,Price\nK-1,Saw,10\n,Planer new!,20\n"), "csv");
+  assert.equal((await cardsOf(bangInName)).length, 1);
+  assert.match(await said(bangInName, "en"), /without a model number.*1/i);
+
+  const leadTime = await upload(await csv("型号,品名,价格,交期\nK-1,电锯,10,交货 30 天\n,刨床,20,交货 30 天\n"), "csv");
+  assert.equal((await cardsOf(leadTime)).length, 1);
+  assert.match(await said(leadTime, "zh"), /1 行没有型号/);
+
+  const firstRowNoDigits = await upload(await csv("型号,品名,材质,\n,电锯,不锈钢,红\nK-1,刨床,铝,蓝\n"), "csv");
+  assert.equal((await cardsOf(firstRowNoDigits)).length, 1);
+  assert.match(await said(firstRowNoDigits, "zh"), /1 行没有型号/);
+});
+
+test("when both model and name columns are vertically merged, sibling rows keep the product name", async () => {
+  const id = await upload(await sheet([
+    ["型号", "品名", "规格", "价格"],
+    ["K-1", "电锯", "A", 10],
+    ["", "", "B", 20],
+    ["K-2", "刨床", "C", 30],
+  ], ["A2:A3", "B2:B3"]), "xlsx");
+  const cards = await cardsOf(id);
+  assert.deepEqual(cards.map((c) => [c.model, c.name, c.specs["规格"]?.value, c.priceRange?.value]), [
+    ["K-1", "电锯", "A", "10"],
+    ["K-1", "电锯", "B", "20"],
+    ["K-2", "刨床", "C", "30"],
+  ]);
+  assert.equal((await fileOf(id)).error, null);
+});
+
+test("a table where every row lacks a model produces zero cards and explains why via noCardsReason", async () => {
+  const id = await upload(await csv("型号,品名,价格\n,电锯,10\n,刨床,20\n"), "csv");
+  const file = await fileOf(id);
+  assert.equal((await cardsOf(id)).length, 0);
+  assert.equal(file.error, null);
+  assert.match(extract.noCardsReason(file), /型号那一列下面是空的/);
+});
