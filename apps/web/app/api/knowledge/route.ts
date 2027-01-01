@@ -9,7 +9,9 @@ import { kindFromName } from "@/lib/extract/text";
 import { msg, type Message, type Refused } from "@/lib/i18n/errors";
 import { progressMark, stagesOf } from "@/lib/knowledge/progress";
 import { currentMembership, currentUser, memberOfSpace } from "@/lib/tenant";
-import { takeUpload } from "@/lib/uploads";
+import { beginBy } from "@/lib/extract/read-limits";
+import { NotBegun } from "@/lib/extract/turn";
+import { dropUpload, takeUpload } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300; // the file is read before the answer, and its cards are extracted in after()
@@ -41,7 +43,10 @@ export async function POST(req: NextRequest) {
   let kind = kindFromName(f.name, f.mime ?? "");
   let pages: PageText[] = [];
   let error: Message | null = null;
-  try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: user.id })); } catch (e) { error = describeReadError(e, { stage: "read upload" }); }
+  try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: user.id }, beginBy(requestedAt, "stored"))); } catch (e) {
+    error = describeReadError(e, { stage: "read upload" });
+    if (e instanceof NotBegun) { await dropUpload(key); return NextResponse.json({ error } satisfies Refused, { status: 503 }); }
+  }
   const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status: error ? "failed" : "uploaded", error, uploadedBy: user.id }).returning();
   if (!error) after(() => extractNewFile(m.org.id, row.id, requestedAt));
   return NextResponse.json({ fileId: row.id, current: (await currentMembership())?.org.id === m.org.id });

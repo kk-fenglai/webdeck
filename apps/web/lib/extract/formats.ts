@@ -14,6 +14,9 @@ const EXTENSIONS: Record<Exclude<FileKind, "url">, string[]> = {
 
 const KIND_OF = new Map(Object.entries(EXTENSIONS).flatMap(([kind, exts]) => exts.map((ext) => [ext, kind as FileKind] as const)));
 
+/** Whether an upload may carry this extension. */
+export const isKnownExt = (ext: string) => KIND_OF.has(ext);
+
 /** The value of a file input's accept attribute, the same for every picker. */
 export const UPLOAD_ACCEPT = [...KIND_OF.keys()].map((ext) => `.${ext}`).join(",");
 

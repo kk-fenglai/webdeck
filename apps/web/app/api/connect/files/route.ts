@@ -3,13 +3,15 @@ import { filesOf, openBatch, type Opened } from "@/lib/connect/files";
 import { fromOurPage } from "@/lib/connect/request";
 import { keepUpload, reading, UploadRefused } from "@/lib/connector/generation";
 import { describeReadError, logFailure } from "@/lib/errors";
+import { beginBy } from "@/lib/extract/read-limits";
+import { NotBegun } from "@/lib/extract/turn";
 import { msg, type Message, type Refused } from "@/lib/i18n/errors";
 import { countConnect } from "@/lib/password-tries";
 import { currentUser } from "@/lib/tenant";
-import { takeUpload } from "@/lib/uploads";
+import { dropUpload, takeUpload } from "@/lib/uploads";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 300; // fetching the file and reading its pictures may take 90 s each
+export const maxDuration = 300; // what a file may take is in lib/extract/read-limits.ts
 
 const refuse = (status: number, error: Message) => NextResponse.json({ error } satisfies Refused, { status });
 const received = async (m: Opened["m"]) => NextResponse.json({ files: (await filesOf(m, m.batch.id)).map((f) => ({ name: f.name, key: f.key })) });
@@ -19,6 +21,7 @@ const received = async (m: Opened["m"]) => NextResponse.json({ files: (await fil
  * reading and keeping the file that /api/uploads put at `key`. Their sign-in is what counts; the note only says which batch.
  */
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
   if (!fromOurPage(req.headers)) return refuse(403, msg("forbidden"));
   const { note, key } = await req.json().catch(() => ({}));
   const user = await currentUser();
@@ -35,9 +38,13 @@ export async function POST(req: NextRequest) {
   if (!file) return refuse(400, msg("upload.missing"));
   const { data, name, mime } = file;
   try {
-    await reading(() => keepUpload(m, { data, name, mime, key }));
+    await reading((begin) => keepUpload(m, { data, name, mime, key }, begin), beginBy(startedAt, "stored"));
     return await received(m);
   } catch (e) {
+    if (e instanceof NotBegun) {
+      await dropUpload(key);
+      return refuse(503, e.said);
+    }
     if (e instanceof UploadRefused) return refuse(e.status, e.said ?? msg("upload.missing"));
     logFailure("connector upload", e);
     return refuse(500, msg("upload.unsure"));
