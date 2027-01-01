@@ -330,3 +330,339 @@ test("the store key cannot close the wrapper's script", () => {
   const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", storeKey: "</script><script>alert(1)//" });
   assert.equal((out.match(/<\/script>/g) ?? []).length, 2);
 });
+
+/** Runs the wrapper script with a controllable clock, visibility, pageshow, frame load, ping/pong, and reload spy. */
+function lifecycle(opts: { ttlMs?: number; startNow?: number; brokenStorage?: boolean; brokenWindowName?: boolean; realReload?: boolean } = {}) {
+  let now = opts.startNow ?? 1_700_000_000_000;
+  let hidden = false;
+  let reloads = 0;
+  let alive = true;
+  const session = new Map<string, string>();
+  const winObj: Record<string, unknown> = { name: "" };
+  const script = lastScript(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", ...(opts.ttlMs !== undefined ? { ttlMs: opts.ttlMs } : {}) }));
+
+  let winListeners = new Map<string, ((e?: unknown) => void)[]>();
+  let docListeners = new Map<string, ((e?: unknown) => void)[]>();
+  let frameListeners = new Map<string, ((e?: unknown) => void)[]>();
+  let timers = new Map<number, { due: number; fn: () => void }>();
+  let nextTimer = 1;
+  let frame: { contentWindow: { postMessage(m: unknown): void }; addEventListener: (type: string, fn: (e?: unknown) => void) => void };
+
+  const on = (map: Map<string, ((e?: unknown) => void)[]>) => (type: string, fn: (e?: unknown) => void) => {
+    map.set(type, [...(map.get(type) ?? []), fn]);
+  };
+  const emit = (map: Map<string, ((e?: unknown) => void)[]>, type: string, e?: unknown) => {
+    for (const fn of map.get(type) ?? []) fn(e);
+  };
+
+  function boot() {
+    winListeners = new Map();
+    docListeners = new Map();
+    frameListeners = new Map();
+    timers = new Map();
+    frame = {
+      contentWindow: {
+        postMessage(m: unknown) {
+          const msg = m as { type?: string; id?: number };
+          if (alive && msg?.type === "wd:ping") {
+            emit(winListeners, "message", { source: frame.contentWindow, data: { type: "wd:pong", id: msg.id } });
+          }
+        },
+      },
+      addEventListener: on(frameListeners),
+    };
+    const storage = opts.brokenStorage
+      ? {
+          getItem() { throw new Error("SecurityError"); },
+          setItem() { throw new Error("SecurityError"); },
+        }
+      : {
+          getItem: (k: string) => session.get(k) ?? null,
+          setItem: (k: string, v: string) => { session.set(k, v); },
+        };
+    const win = opts.brokenWindowName
+      ? Object.defineProperty({}, "name", {
+          get() { throw new Error("SecurityError"); },
+          set() { throw new Error("SecurityError"); },
+        })
+      : winObj;
+    vm.runInNewContext(script, {
+      window: win,
+      document: {
+        get hidden() { return hidden; },
+        getElementById: (id: string) => (id === "wd-frame" ? frame : null),
+        addEventListener: on(docListeners),
+      },
+      addEventListener: on(winListeners),
+      location: {
+        pathname: "/api/decks/d1/preview",
+        search: "?v=v1",
+        reload: () => {
+          reloads++;
+          if (opts.realReload) boot();
+        },
+      },
+      sessionStorage: storage,
+      Date: { now: () => now },
+      setTimeout: (fn: () => void, ms = 0) => {
+        const id = nextTimer++;
+        timers.set(id, { due: now + Math.max(0, Number(ms) || 0), fn });
+        return id;
+      },
+      clearTimeout: (id: number) => { timers.delete(id); },
+      JSON, Object, Array, Number, String, isFinite, Math,
+    });
+  }
+
+  boot();
+
+  return {
+    advance: (ms: number) => {
+      const target = now + ms;
+      while (true) {
+        let earliest: [number, { due: number; fn: () => void }] | undefined;
+        for (const entry of timers) {
+          if (entry[1].due <= target && (!earliest || entry[1].due < earliest[1].due)) earliest = entry;
+        }
+        if (!earliest) break;
+        timers.delete(earliest[0]);
+        now = Math.max(now, earliest[1].due);
+        earliest[1].fn();
+      }
+      now = target;
+    },
+    setAlive: (v: boolean) => { alive = v; },
+    hide: () => { hidden = true; emit(docListeners, "visibilitychange"); },
+    show: () => { hidden = false; emit(docListeners, "visibilitychange"); },
+    focus: () => { emit(winListeners, "focus"); },
+    pageshow: (persisted: boolean) => { emit(winListeners, "pageshow", { persisted }); },
+    frameReady: () => { emit(winListeners, "message", { source: frame.contentWindow, data: { type: "wd:ready" } }); },
+    frameLoad: () => { emit(frameListeners, "load"); },
+    flushTimers: () => {
+      for (const [id, t] of [...timers]) {
+        timers.delete(id);
+        now = Math.max(now, t.due);
+        t.fn();
+      }
+    },
+    get reloads() { return reloads; },
+    get pendingTimers() { return timers.size; },
+  };
+}
+
+test("returning after hours keeps a still-alive frame untouched (preserving in-page answers) and reloads only when dead", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR });
+  // Initial normal load
+  w.frameReady();
+  w.frameLoad();
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+  // Returning after 2 hours while inner page is still alive (answers wd:ping): must NOT reload
+  w.hide();
+  w.advance(2 * HOUR);
+  w.show();
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+  // Returning after 3 hours when inner frame died / became 404 Not found (no wd:pong): must reload
+  w.setAlive(false);
+  w.hide();
+  w.advance(HOUR);
+  w.show();
+  w.flushTimers();
+  assert.equal(w.reloads, 1);
+});
+
+test("back-forward cache restore (pageshow persisted) keeps an alive frame and reloads a dead one", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR });
+  w.frameReady();
+  w.frameLoad();
+  // Alive on BFCache restore: no reload
+  w.advance(3 * HOUR);
+  w.pageshow(true);
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+  // Dead on BFCache restore: reloads
+  w.setAlive(false);
+  w.pageshow(true);
+  w.flushTimers();
+  assert.equal(w.reloads, 1);
+});
+
+test("slow initial load is not misjudged as dead when switching tabs before load completes", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR });
+  w.setAlive(false);
+  // Slow network: initial frame has not finished loading yet, user switches away and back
+  w.hide();
+  w.advance(2 * HOUR);
+  w.show();
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+  // Finally loads normally and signals wd:ready shortly after load (slow phone)
+  w.frameLoad();
+  w.frameReady();
+  w.flushTimers();
+  assert.equal(w.reloads, 0);
+});
+
+test("wrapper reloads when the sandboxed frame loads an expired 404 Not found without signalling wd:ready, and throttles repeated failures", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR });
+  // Normal load: pageDocument signals wd:ready before load completes -> no reload
+  w.frameReady();
+  w.frameLoad();
+  w.advance(600);
+  assert.equal(w.reloads, 0);
+  // Later (e.g. WebKit subframe eviction or restored stale HTML) the frame loads 404 Not found -> no wd:ready -> reloads once
+  w.frameLoad();
+  w.advance(600);
+  assert.equal(w.reloads, 1);
+  // Throttled: an immediate second failure within 15s does not reload immediately
+  w.frameLoad();
+  w.advance(600);
+  assert.equal(w.reloads, 1);
+  // After the throttle window passes, the deferred retry fires automatically
+  w.advance(15_000);
+  assert.equal(w.reloads, 2);
+});
+
+test("pageDocument signals wd:ready on execution and answers wd:ping with wd:pong only from parent", () => {
+  const out = doc(`<body><p>hi</p></body>`);
+  const script = /<script>([\s\S]*?)<\/script>/.exec(out)![1];
+  const posted: unknown[] = [];
+  let onMessage: (e: unknown) => void = () => {};
+  const parent = { postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))) };
+  vm.runInNewContext(script, {
+    document: { addEventListener() {} },
+    location: { href: "https://app.test/api/pages/doc/tok" },
+    URL,
+    addEventListener: (t: string, fn: (e: unknown) => void) => { if (t === "message") onMessage = fn; },
+    parent,
+  });
+  assert.ok(posted.some((m) => (m as { type?: string })?.type === "wd:ready"));
+  onMessage({ source: {}, data: { type: "wd:ping", id: 9 } });
+  assert.ok(!posted.some((m) => (m as { type?: string })?.type === "wd:pong"));
+  onMessage({ source: parent, data: { type: "wd:ping", id: 9 } });
+  assert.deepEqual(posted.at(-1), { type: "wd:pong", id: 9 });
+});
+
+test("when sessionStorage throws (e.g. sandboxed cover without allow-same-origin), reload count still persists across reloads and stops at the cap", () => {
+  const w = lifecycle({ brokenStorage: true, realReload: true });
+  for (let i = 0; i < 6; i++) {
+    w.frameLoad();
+    w.advance(20_000);
+  }
+  assert.equal(w.reloads, 3, "stops after 3 reloads instead of looping forever");
+  assert.equal(w.pendingTimers, 0);
+
+  // If neither sessionStorage nor window.name can persist state, never reload at all
+  const unreachable = lifecycle({ brokenStorage: true, brokenWindowName: true, realReload: true });
+  unreachable.frameLoad();
+  unreachable.advance(20_000);
+  assert.equal(unreachable.reloads, 0);
+});
+
+test("each load pairs only with its own wd:ready regardless of arrival order, so a later 404 still recovers", () => {
+  // Order 1: wd:ready before load, then 404 load
+  const a = lifecycle({ ttlMs: 60 * 60_000 });
+  a.frameReady();
+  a.frameLoad();
+  a.advance(1_000);
+  assert.equal(a.reloads, 0);
+  a.frameLoad();
+  a.advance(1_000);
+  assert.equal(a.reloads, 1);
+
+  // Order 2: load before wd:ready, then 404 load
+  const b = lifecycle({ ttlMs: 60 * 60_000 });
+  b.frameLoad();
+  b.advance(100);
+  b.frameReady();
+  b.advance(1_000);
+  assert.equal(b.reloads, 0);
+  b.frameLoad();
+  b.advance(1_000);
+  assert.equal(b.reloads, 1, "ready flag must not leak onto the next load");
+});
+
+test("recovery blocked by the 15s throttle schedules a deferred retry, caps continuous failures, and resets count after a healthy load", () => {
+  const w = lifecycle({ ttlMs: 60 * 60_000, realReload: true });
+  // 1st 404 reloads immediately
+  w.frameLoad();
+  w.advance(600);
+  assert.equal(w.reloads, 1);
+  // 2nd 404 arrives 2s later (inside 15s throttle): waits instead of giving up
+  w.advance(2_000);
+  w.frameLoad();
+  w.advance(600);
+  assert.equal(w.reloads, 1, "throttled inside 15s window");
+  // Once the 15s window elapses, the deferred retry fires automatically
+  w.advance(13_000);
+  assert.equal(w.reloads, 2, "deferred retry reloads after throttle expires");
+  // After a healthy recovery (wd:ready), the failure counter resets
+  w.frameReady();
+  w.frameLoad();
+  w.advance(16_000);
+  assert.equal(w.reloads, 2);
+  // Continuous failures after reset get a fresh budget of 3 reloads and then stop
+  for (let i = 0; i < 6; i++) {
+    w.frameLoad();
+    w.advance(20_000);
+  }
+  assert.equal(w.reloads, 5, "3 more reloads after counter reset, then stops");
+});
+
+test("after hitting the 3-reload cap, returning after cooldown (e.g. 3 hours) grants a fresh recovery budget while cooldown does not auto-reload in the background", () => {
+  const HOUR = 60 * 60_000;
+  for (const brokenStorage of [false, true]) {
+    const label = brokenStorage ? "window.name (cover)" : "sessionStorage (preview)";
+    const w = lifecycle({ ttlMs: brokenStorage ? undefined : HOUR, brokenStorage, realReload: true });
+    w.setAlive(false);
+    // Exhaust the 3-reload budget during a brief outage
+    for (let i = 0; i < 4; i++) {
+      w.frameLoad();
+      w.advance(16_000);
+    }
+    assert.equal(w.reloads, 3, `${label}: stops at 3 reloads`);
+    // 3 hours pass while away: must NOT auto-reload in the background without user returning
+    w.hide();
+    w.advance(3 * HOUR);
+    assert.equal(w.reloads, 3, `${label}: cooldown expiry never triggers background reload`);
+    // User returns: gets a fresh recovery reload and succeeds once back online
+    w.show();
+    w.advance(2_000);
+    assert.equal(w.reloads, 4, `${label}: returning after cooldown recovers from Not found`);
+    // If failures continue in the new round, it still caps at 3 reloads
+    for (let i = 0; i < 4; i++) {
+      w.frameLoad();
+      w.advance(16_000);
+    }
+    assert.equal(w.reloads, 6, `${label}: new round still caps at 3 reloads`);
+  }
+});
+
+test("returning during the 10-minute cooldown after hitting the cap does not trigger extra reloads", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR, realReload: true });
+  w.setAlive(false);
+  for (let i = 0; i < 4; i++) {
+    w.frameLoad();
+    w.advance(16_000);
+  }
+  assert.equal(w.reloads, 3);
+  // 5 minutes later (inside 10-minute cooldown): returning via visibilitychange, focus, or pageshow must not reload
+  w.hide();
+  w.advance(5 * 60_000);
+  w.show();
+  w.focus();
+  w.pageshow(true);
+  w.advance(5_000);
+  assert.equal(w.reloads, 3, "no extra reload during cooldown");
+  // After cooldown passes (>10 min total), BFCache/return triggers recovery
+  w.advance(6 * 60_000);
+  w.pageshow(true);
+  w.advance(2_000);
+  assert.equal(w.reloads, 4, "recovers once cooldown has elapsed");
+});
