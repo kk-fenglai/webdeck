@@ -250,8 +250,6 @@ export function SlidesStudio(props: StudioProps) {
         setMessages(props.messages);
         setTurnError(null);
       }
-    } else if (!turn && props.lock.state === "free") {
-      setMessages(props.messages);
     }
   }
 
@@ -419,7 +417,7 @@ export function SlidesStudio(props: StudioProps) {
     restoreText: (text) => request.back(text),
     restoreAttachments: (restored) => setAttachments((now) => mergeAttachments(now, restored)),
     chatAbort: abort,
-    refresh: () => router.refresh(),
+    refresh: () => { setBehind({ startedAt: null }); router.refresh(); },
   });
   const { stoppedNotice, stopFailed, stopTurn } = turnStop;
 
