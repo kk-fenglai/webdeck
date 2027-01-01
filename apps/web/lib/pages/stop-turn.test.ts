@@ -409,6 +409,7 @@ test("mutation guards: runPageTurn and slides/run-turn check abort before callin
       return { html, generated: 0, uploaded: 0, leftover: 0, over: 0, failed: 0, used: [] };
     },
     save: async () => { pageSaveCalled = true; return { versionId: "v1", version: 1 }; },
+    reply: async () => {},
     whyNotStart: async () => null,
     charge: async () => null,
     acquire: async () => true,

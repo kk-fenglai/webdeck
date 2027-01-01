@@ -8,6 +8,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { I18nProvider } from "@/components/i18n";
 import { AppSidebar } from "@/components/shell/app-sidebar";
+import { AppTopbar } from "@/components/shell/app-topbar";
 import { GUIDES, guideText } from "../guides";
 import type { Lang } from "../i18n/core";
 
@@ -22,30 +23,22 @@ const controls = (s: string) => [...s.matchAll(/<(a|button)\b([^>]*)>(.*?)<\/\1>
   return { name: attr("aria-label") ?? words(inner), words: words(inner), title: attr("title"), href: attr("href"), current: attr("aria-current") === "page" };
 });
 
-test("the sidebar has the projects with + New, recent, shared and knowledge on top, and dashboard and settings with the account", () => {
-  const places = ["/home?view=mine", undefined, "/home", "/home?view=shared", "/knowledge", "/dashboard", "/settings", undefined];
+test("the sidebar has New first, then my projects, shared and knowledge on top, and dashboard and settings with the account", () => {
+  const places = ["/home", "/home?view=mine", "/home?view=shared", "/knowledge", "/dashboard", "/settings", undefined];
   for (const [lang, names] of [
-    ["zh", ["我的工程", "新建工程", "最近", "分享给我的", "知识库", "看板", "设置"]],
-    ["en", ["My projects", "New project", "Recent", "Shared with me", "Knowledge base", "Dashboard", "Settings"]],
+    ["zh", ["新建", "我的项目", "分享给我的", "知识库", "看板", "设置"]],
+    ["en", ["New", "My projects", "Shared with me", "Knowledge base", "Dashboard", "Settings"]],
   ] as const) for (const role of ["member", "admin"]) {
     const page = html(lang, "/home", "", role), all = controls(page).slice(2); // after the name of the space and the button that collapses
-    assert.deepEqual(all.slice(0, 7).map((c) => c.name), names, `${lang}, ${role}`);
+    assert.deepEqual(all.slice(0, 6).map((c) => c.name), names, `${lang}, ${role}`);
     assert.deepEqual(all.map((c) => c.href), places, `${lang}, ${role}`);
     assert.deepEqual(controls(page.slice(page.indexOf("</nav>"))).slice(0, 2).map((c) => c.href), ["/dashboard", "/settings"], "they stand at the bottom");
   }
 });
 
-test("the button reads + New, is called New project in its tooltip and by a screen reader, and is not inside the link", () => {
-  for (const [lang, name, shown] of [["zh", "新建工程", "+ 新建"], ["en", "New project", "+ New"]] as const) {
-    const page = html(lang), button = controls(page).find((c) => c.name === name);
-    assert.deepEqual([button?.words, button?.title], [shown, name]);
-    for (const [link] of page.matchAll(/<a\b.*?<\/a>/g)) assert.doesNotMatch(link, /<button/);
-  }
-});
-
-test("the guides that start with a new project name the button as it reads", () => {
+test("the guides that start with a new project name the New row as it reads", () => {
   for (const lang of ["zh", "en"] as const) {
-    const shown = controls(html(lang)).find((c) => c.title)!.words, quoted = lang === "zh" ? `「${shown}」` : `“${shown}”`;
+    const shown = controls(html(lang)).find((c) => c.href === "/home")!.words, quoted = lang === "zh" ? `「${shown}」` : `“${shown}”`;
     const steps = GUIDES.flatMap((g) => g.steps).map((s) => guideText(s.body, lang)).filter((s) => s.includes(quoted));
     assert.equal(steps.length, 2, quoted);
   }
@@ -56,23 +49,12 @@ test("one row is marked, the one of the page that is open", () => {
     assert.deepEqual(controls(html("en", path, search)).filter((c) => c.current).map((c) => c.href), [href], path + search);
 });
 
-test("+ New opens the window for a new project and leaves the page where it is", async () => {
-  const tab = await openTab("slides", {}, { search: "?view=shared", screen: async () => sidebar() });
-  assert.equal(tab.window(), null);
-  await tab.press("New project");
-  assert.equal(tab.window(), "New project");
-  assert.deepEqual([tab.search(), tab.entries()], ["?view=shared", 1]);
-});
-
-test("on a phone + New closes the menu and opens the window", async () => {
+test("on a phone the drawer opens and shows New first", async () => {
   const tab = await openTab("slides", {}, { screen: async () => sidebar() });
   await tab.press("Collapse sidebar"); // the one of a computer, so that only the menu has these rows
   assert.doesNotMatch(tab.text(), /My projects/);
   await tab.does(() => window.dispatchEvent(new Event("shell:drawer")));
-  assert.match(tab.text(), /My projects/);
-  await tab.press("New project");
-  assert.equal(tab.window(), "New project");
-  assert.doesNotMatch(tab.text(), /My projects/);
+  assert.match(tab.text(), /New.*My projects/);
 });
 
 test("the menu of the account opens beside dashboard and settings, and all four can be reached", async () => {
@@ -80,4 +62,17 @@ test("the menu of the account opens beside dashboard and settings, and all four 
   assert.doesNotMatch(tab.text(), /Sign out/);
   await tab.press("AAnnSales rep");
   assert.match(tab.text(), /Dashboard.*Settings.*Sign out/);
+});
+
+test("collapsed desktop sidebar and mobile topbar keep New directly reachable", async () => {
+  for (const [lang, label] of [["zh", "新建"], ["en", "New"]] as const) {
+    const topbarHtml = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
+      createElement(I18nProvider, { lang, timeZone: "UTC", children: createElement(AppTopbar) })));
+    assert.ok(controls(topbarHtml).some((c) => c.name === label && c.href === "/home"), `${lang} mobile topbar has New link`);
+  }
+  const tab = await openTab("slides", {}, { screen: async () => sidebar() });
+  await tab.press("Collapse sidebar");
+  const expand = tab.button("Expand sidebar");
+  const siblings = (expand.parentNode as { all: () => { tagName: string; props: Record<string, unknown> }[] }).all();
+  assert.ok(siblings.some((n) => n.tagName === "A" && n.props.href === "/home" && n.props["aria-label"] === "New"), "collapsed desktop sidebar has New link");
 });

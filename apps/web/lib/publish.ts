@@ -6,6 +6,7 @@ import { senderOf } from "@/lib/author";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
 import { followOwnTitle, showNewName } from "@/lib/project-name";
+import { recordEdit } from "@/lib/project-activity";
 import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, knowledgeFiles } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { shortSlug } from "@/lib/ids";
@@ -190,6 +191,7 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
     return { saved, renamed: title !== fresh.title };
   });
   if (renamed) showNewName();
+  await recordEdit(userId, deck.id);
   return saved;
 }
 

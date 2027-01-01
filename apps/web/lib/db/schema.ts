@@ -207,6 +207,14 @@ export const autoTitles = pgTable("auto_titles", {
   title: text("title").notNull(),
 });
 
+/** Per-user open and edit timestamps for project list sorting ("My projects" and "Shared with me"). */
+export const deckActivity = pgTable("deck_activity", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  lastOpenedAt: timestamp("last_opened_at", { mode: "date" }),
+  lastEditedAt: timestamp("last_edited_at", { mode: "date" }),
+}, (t) => [primaryKey({ columns: [t.userId, t.deckId] })]);
+
 export const deckVersions = pgTable("deck_versions", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
