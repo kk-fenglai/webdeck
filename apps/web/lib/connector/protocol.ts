@@ -1,7 +1,7 @@
 // The Claude connector as an MCP server: tool definitions and JSON-RPC handling. Stateless: every request stands alone.
 import { z } from "zod";
 import { themeIndex } from "@webdeck/deck";
-import { COPY_RULES } from "@/lib/ai/style-rules";
+import { COPY_RULES, PROGRESS_RULES } from "@/lib/ai/style-rules";
 import { GENERATIONS_PER_HOUR } from "@/lib/account-limits";
 import { logFailure } from "@/lib/errors";
 import { translate } from "@/lib/i18n/core";
@@ -158,6 +158,8 @@ Writing a Free page
 - A link to another site opens in a new tab: target="_blank" rel="noopener".
 - To change a Free page, read its "html", change what was asked, and pass the whole document back to update_page.
 - Write in the language of the conversation.
+
+${PROGRESS_RULES}
 
 Facts
 - Write only what the conversation and the material the user gave you established. A number, name, date or reason they did not give is written as a placeholder the user fills in later: [[To confirm: what is missing]], or [[待补充：缺什么]] in a Chinese page. Never fill a gap with a guess.

@@ -38,11 +38,11 @@ before(async () => {
   cookie = await encode({ token: { sub: "admin" }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" });
 });
 
-/** What a route answers the signed-in admin. */
-async function get<P>(route: { GET(req: NextRequest, ctx: { params: Promise<P> }): Promise<Response> }, path: string, params: P): Promise<Response> {
-  const headers = new Headers({ host: "localhost:3000", "x-forwarded-proto": "http", cookie: `authjs.session-token=${cookie}` });
+/** What a route answers the signed-in user (admin by default). */
+async function get<P>(route: { GET(req: NextRequest, ctx: { params: Promise<P> }): Promise<Response> }, path: string, params: P, sessionCookie = cookie): Promise<Response> {
+  const headers = new Headers({ host: "localhost:3000", "x-forwarded-proto": "http", cookie: `authjs.session-token=${sessionCookie}` });
   const cookies = new ResponseCookies(new Headers());
-  cookies.set("authjs.session-token", cookie);
+  cookies.set("authjs.session-token", sessionCookie);
   const request = { type: "request", phase: "action", headers, cookies, mutableCookies: cookies, userspaceMutableCookies: cookies };
   return workAsyncStorage.run({ route: path, incrementalCache: {} } as never, () => workUnitAsyncStorage.run(request as never, () => route.GET(new NextRequest(`http://localhost:3000${path}`, { headers }), { params: Promise.resolve(params) })));
 }
@@ -145,19 +145,32 @@ test("a free page's link names its project to the browser's storage, the same af
   assert.ok(plain.includes(`"wd:page:${other.id}"`) && !plain.includes(quiz.id));
   assert.doesNotMatch(plain, /is not sent to us/);
 
-  // Studio preview wraps the free page with auto-recovery (ttl + ping/ready) and still blocks unauthenticated requests
+  // Studio preview wraps the free page with auto-recovery (ttl + ping/ready), isolates storage by logged-in user + project (not ownerId), and still blocks unauthenticated requests
   const previewRes = await get(preview, `/api/decks/${quiz.id}/preview`, { id: quiz.id });
   assert.equal(previewRes.status, 200);
   const previewHtml = await previewRes.text();
   assert.match(previewHtml, /wd:ping/);
   assert.match(previewHtml, /wd:ready/);
   assert.doesNotMatch(previewHtml, /,E=0\?/);
+  assert.ok(previewHtml.includes(`"wd:preview:admin:${quiz.id}"`));
+  assert.ok(!previewHtml.includes(`"wd:page:${quiz.id}"`));
 
-  // Static cover thumbnail omits expiry probing (E=0) while keeping load-failure recovery
+  // A collaborator viewing the same project gets their own preview store key, not the project owner's
+  await db.insert(users).values({ id: "collab", email: "collab@example.com" });
+  await db.insert(members).values({ orgId: "org", userId: "collab", role: "admin" });
+  const collabCookie = await encode({ token: { sub: "collab" }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" });
+  const collabPreviewRes = await get(preview, `/api/decks/${quiz.id}/preview`, { id: quiz.id }, collabCookie);
+  assert.equal(collabPreviewRes.status, 200);
+  const collabPreviewHtml = await collabPreviewRes.text();
+  assert.ok(collabPreviewHtml.includes(`"wd:preview:collab:${quiz.id}"`));
+  assert.ok(!collabPreviewHtml.includes(`"wd:preview:admin:${quiz.id}"`));
+
+  // Static cover thumbnail omits expiry probing (E=0) and keeps no storage key (K=null)
   const coverRes = await get(cover as never, `/api/projects/${quiz.id}/cover`, { id: quiz.id });
   assert.equal(coverRes.status, 200);
   const coverHtml = await coverRes.text();
   assert.match(coverHtml, /,E=0\?/);
+  assert.match(coverHtml, /,K=null,/);
   const anonHeaders = new Headers({ host: "localhost:3000", "x-forwarded-proto": "http" });
   const anonCookies = new ResponseCookies(new Headers());
   const anonReq = { type: "request", phase: "action", headers: anonHeaders, cookies: anonCookies, mutableCookies: anonCookies, userspaceMutableCookies: anonCookies };

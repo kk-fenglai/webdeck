@@ -6,7 +6,7 @@ import { attachmentsText, INTERNAL_RULE } from "@/lib/slides/source-text";
 import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
 import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
-import { COPY_RULES } from "./style-rules";
+import { COPY_RULES, PROGRESS_RULES } from "./style-rules";
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
 export type PageAttachment = { id: string; name: string; text: string; isImage: boolean; truncated?: boolean };
@@ -54,7 +54,9 @@ Questions
   </div>
 - Each question is a <fieldset data-wd-question="ID"> with a <legend> and one <label> around each <input>. type="radio" for a single choice, type="checkbox" for several; never both in one question. Each input's name is the question's ID. IDs and values use only a-z, 0-9, _ and -, at most 40 characters, unique within the page (values unique within their question). All questions go inside one <div data-wd-survey>, and fieldsets do not nest.
 - Do not write a name field, a submit button or a <form>: Allpage adds the name field and the submit button at the end of the data-wd-survey container. Style the questions to suit the page.
-- When you change a page that has questions, keep the data-wd-question IDs and option values of existing questions exactly as they are, so earlier answers still count. Give a new question or option a new ID or value.`;
+- When you change a page that has questions, keep the data-wd-question IDs and option values of existing questions exactly as they are, so earlier answers still count. Give a new question or option a new ID or value.
+
+${PROGRESS_RULES}`;
 
 const DRAFT_RULES = rules("Write the page in the language of the employee's message, unless the message asks for another one.");
 const REVISE_RULES = rules("Keep the page in the language it is written in, whatever language the instruction is in. Only an instruction that asks for a translation or names another language changes it.");
