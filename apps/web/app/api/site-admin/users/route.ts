@@ -7,7 +7,8 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: NextRequest) {
   const gate = await requireSiteAdminApi();
-  if (gate.status !== 200) return NextResponse.json({ error: gate.status === 404 ? "Not found" : "2FA required" }, { status: gate.status, headers: NO_STORE });
+  if (gate.status === 404) return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
+  if (gate.status !== 200) return NextResponse.json({ error: "2FA required" }, { status: 403, headers: NO_STORE });
 
   const q = request.nextUrl.searchParams.get("q") ?? "";
   const users = await searchSiteAdminUsers(q);

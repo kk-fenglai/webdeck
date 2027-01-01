@@ -487,6 +487,9 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/p/[slug]/visit/route.ts": { POST: { safe: "counts a visit" } },
   "app/api/t/route.ts": { POST: { safe: "counts a visit" } },
   "app/api/stripe/webhook/route.ts": { POST: { safe: "adds entries to the ledger under the lock of the balance, each payment once" } },
+  "app/api/site-admin/logout/route.ts": { POST: { safe: "clears the caller's own site-admin 2FA cookie" } },
+  "app/api/site-admin/otp/send/route.ts": { POST: { safe: "replaces the caller's own pending site-admin OTP hash under send rate limits" } },
+  "app/api/site-admin/otp/verify/route.ts": { POST: { safe: "consumes the caller's own pending site-admin OTP once and issues a 2FA cookie" } },
 };
 /** Actions written inside a page: how many, all of which only call the ones above. */
 const INLINE: Record<string, number> = { "app/(admin)/settings/departments/page.tsx": 4, "app/(admin)/layout.tsx": 1 };
