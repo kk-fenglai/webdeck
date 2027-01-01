@@ -461,7 +461,11 @@ function Footer({ signedIn }: { signedIn: boolean }) {
       <div className="border-t border-white/10">
         <div className="mx-auto flex max-w-[1200px] flex-col justify-between gap-2 px-3 py-[20px] text-[14px] text-(--on-sub) md:flex-row">
           <span>© 2026 Allpage.{" "}<span>{t("保留所有权利。")}</span></span>
-          <span>{t("方案阅读页不设第三方 Cookie。")}</span>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <Link href="/privacy" className="transition-colors duration-300 hover:text-white">{t("隐私政策")}</Link>
+            <Link href="/terms" className="transition-colors duration-300 hover:text-white">{t("使用条款")}</Link>
+            <span>{t("方案阅读页不设第三方 Cookie。")}</span>
+          </div>
         </div>
       </div>
     </div>

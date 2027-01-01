@@ -26,8 +26,24 @@ export const HOME: PublicPage = {
 export const guidePage = (guide: Guide): PublicPage => ({
   path: `/guides/${guide.slug}`, title: guide.title, description: inBoth((lang) => guideText(guide.intro, lang)),
 });
+export const PRIVACY: PublicPage = {
+  path: "/privacy",
+  title: { en: "Privacy Policy", zh: "隐私政策" },
+  description: {
+    en: "What Allpage stores, why, who receives it, how long it is kept, and what you can do.",
+    zh: "Allpage 保存什么、为什么保存、交给谁、保存多久，以及你能做什么。",
+  },
+};
+export const TERMS: PublicPage = {
+  path: "/terms",
+  title: { en: "Terms of Use", zh: "使用条款" },
+  description: {
+    en: "The terms for using Allpage, including your content, AI writing, links, balance and refunds.",
+    zh: "使用 Allpage 的条款，包括你的内容、AI 代写、链接、余额和退款。",
+  },
+};
 /** Every page that may be found through a search. */
-export const PUBLIC_PAGES: PublicPage[] = [HOME, ...GUIDES.map(guidePage)];
+export const PUBLIC_PAGES: PublicPage[] = [HOME, ...GUIDES.map(guidePage), PRIVACY, TERMS];
 
 const urlOf = (page: PublicPage, lang: Lang) => appUrl(addressIn(lang, page.path) as `/${string}`);
 /** The page in each language; x-default goes by the reader's own. */
@@ -116,7 +132,7 @@ export function llmsText(): string | null {
     "# Allpage", `> ${HOME.description.en}`, t(HERO),
     "## What it does", SERVICES.map((s) => `- ${t(s.title)}: ${t(s.body)}`).join("\n"),
     "## Questions and answers", ...FAQ.flatMap((f) => [`### ${t(f.q)}`, t(f.a)]),
-    "## Pages", link(HOME, "en"),
+    "## Pages", [HOME, PRIVACY, TERMS].map((page) => link(page, "en")).join("\n"),
     "## Guides", guides("guide").join("\n"),
     "## Examples", guides("example").join("\n"),
     "## 中文", PUBLIC_PAGES.map((page) => link(page, "zh")).join("\n"),

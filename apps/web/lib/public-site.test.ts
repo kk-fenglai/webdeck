@@ -19,11 +19,11 @@ import { decks, orgs, users } from "./db/schema";
 import { GUIDES } from "./guides";
 import { addressIn, behindChinese, LANG_HEADER } from "./i18n/address";
 import { getLang } from "./i18n/server";
-import { guideJsonLd, guidePage, HOME, homeJsonLd, llmsText, PUBLIC_PAGES, publicMetadata, robotsRules, sitemapEntries, siteMetadata } from "./public-site";
+import { guideJsonLd, guidePage, HOME, homeJsonLd, llmsText, PRIVACY, PUBLIC_PAGES, publicMetadata, robotsRules, sitemapEntries, siteMetadata, TERMS } from "./public-site";
 import { createPageVersion, publishDeck } from "./publish";
 
 const SITE = "https://allpage.example";
-const PATHS = ["/", ...GUIDES.map((g) => `/guides/${g.slug}`)];
+const PATHS = ["/", ...GUIDES.map((g) => `/guides/${g.slug}`), "/privacy", "/terms"];
 const ADDRESSES = PATHS.flatMap((p) => [SITE + p, `${SITE}/zh${p === "/" ? "" : p}`]);
 
 beforeEach(() => { delete process.env.VERCEL; delete process.env.VERCEL_ENV; });
@@ -31,7 +31,7 @@ const onPreview = <T>(run: () => T) => { process.env.VERCEL = "1"; process.env.V
 
 const everything = () => JSON.stringify([
   sitemapEntries(), robotsRules(), llmsText(),
-  ...(["en", "zh"] as const).flatMap((lang) => [homeJsonLd(lang), publicMetadata(HOME, lang), siteMetadata(lang), ...GUIDES.flatMap((g) => [guideJsonLd(g, lang), publicMetadata(guidePage(g), lang)])]),
+  ...(["en", "zh"] as const).flatMap((lang) => [homeJsonLd(lang), publicMetadata(HOME, lang), publicMetadata(PRIVACY, lang), publicMetadata(TERMS, lang), siteMetadata(lang), ...GUIDES.flatMap((g) => [guideJsonLd(g, lang), publicMetadata(guidePage(g), lang)])]),
 ]);
 
 test("the sitemap has the home page and every guide in both languages, nothing else, and no made-up dates", () => {

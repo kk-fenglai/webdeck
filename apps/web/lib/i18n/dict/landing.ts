@@ -1,6 +1,8 @@
 // Landing page (/): Chinese source → English.
 export const LANDING: Record<string, string> = {
   "Allpage 首页": "Allpage home",
+  "隐私政策": "Privacy Policy",
+  "使用条款": "Terms of Use",
   "功能": "Features",
   "流程": "How it works",
   "角色@nav": "Roles",

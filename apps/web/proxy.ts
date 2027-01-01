@@ -25,7 +25,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/zh", "/zh/guides/:slug",
+    "/zh", "/zh/guides/:slug", "/zh/privacy", "/zh/terms",
     "/home/:path*", "/dashboard/:path*", "/knowledge/:path*", "/settings/:path*", "/slides/:path*", "/pages/:path*",
     { source: "/login", has: [{ type: "header", key: "next-action" }] },
   ],
