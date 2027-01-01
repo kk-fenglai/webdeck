@@ -116,3 +116,34 @@ test("DELETE /api/pages/[id]/lock with a stale token returns stopped:false and d
     await releaseLock(id, me, token2);
   }
 });
+
+test("GET & DELETE /api/pages/[id]/lock report messageId while mine and turnStatus when queried with messageId", async () => {
+  const id = await project("slides");
+  const me = who().user.id;
+  const { saveReply } = await import("../slides/store");
+
+  const token = await takeLock(id, me, { renew: false });
+  assert.ok(token);
+  const [m1] = await db.insert(deckMessages).values({ deckId: id, userId: me, role: "user", content: "只问不改", attachments: [] }).returning();
+
+  // While running, GET /lock exposes messageId to the lock holder
+  const { value: runningRes } = await actAs(me, () => GET(req(id, "GET"), ctx(id)));
+  assert.equal(runningRes!.status, 200);
+  const runningView = await runningRes!.json();
+  assert.equal(runningView.state, "mine");
+  assert.equal(runningView.messageId, m1.id);
+
+  // After saveReply, DELETE /lock and GET /lock?messageId= both directly report turnStatus: "saved"
+  await saveReply({ deckId: id, slideIndex: null, reply: "这是回答。", userId: me, lockToken: token });
+  const { value: delAfterReply } = await actAs(me, () => DELETE(req(id, "DELETE", { token: token.toISOString(), messageId: m1.id }), ctx(id)));
+  assert.equal(delAfterReply!.status, 200);
+  const delBody = await delAfterReply!.json();
+  assert.equal(delBody.stopped, false);
+  assert.equal(delBody.turnStatus, "saved");
+
+  const { value: getAfterReply } = await actAs(me, () => GET(req(id, "GET", undefined, `?messageId=${encodeURIComponent(m1.id)}`), ctx(id)));
+  assert.equal(getAfterReply!.status, 200);
+  const getBody = await getAfterReply!.json();
+  assert.equal(getBody.state, "free");
+  assert.equal(getBody.turnStatus, "saved");
+});
