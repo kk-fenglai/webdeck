@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import type { ReactNode } from "react";
-import { LangSwitch } from "@/components/i18n";
 import { SubmitButton } from "@/components/client";
 import { findClient, type Client } from "@/lib/connect/clients";
 import { answerTo, connectPath, readAsked, refusedBecause, type Asked } from "@/lib/connect/request";
@@ -11,13 +9,11 @@ import { loginUrl, onboardingUrl } from "@/lib/next-path";
 import { countConnect } from "@/lib/password-tries";
 import { currentMembership, currentSpaces, currentUser } from "@/lib/tenant";
 import { allow, switchAccount } from "./actions";
+import { BIG, Page, Says, TEXT } from "./frame";
 
 type Params = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export async function generateMetadata() { return { title: (await getI18n()).t("连接 AI 应用") }; }
-
-const BIG = "h-[52px] w-full text-[17px]";
-const TEXT = "mt-4 text-[14px] leading-[1.55] text-muted wrap-anywhere";
 
 /** Where an AI app sends someone to be let in. Nothing goes back to the app before the app and its address are known to be right. */
 export default async function Connect({ searchParams }: Params) {
@@ -39,21 +35,6 @@ export default async function Connect({ searchParams }: Params) {
 
   const spaces = (await currentSpaces()).map(({ org }) => ({ id: org.id, name: org.name }));
   return <Page><Consent t={t} client={client} asked={asked} email={user.email ?? ""} spaces={spaces} space={now.org.id} /></Page>;
-}
-
-function Page({ children }: { children: ReactNode }) {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
-      <div className="w-full max-w-[400px]">
-        <div className="mb-10 flex items-center justify-between gap-4"><span className="text-[17px] font-semibold">Allpage</span><LangSwitch /></div>
-        {children}
-      </div>
-    </main>
-  );
-}
-
-function Says({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
-  return <><h1 className="text-[24px] font-normal">{title}</h1><p className={TEXT}>{text}</p>{action && <div className="mt-8">{action}</div>}</>;
 }
 
 function Consent({ t, client, asked, email, spaces, space }: { t: T; client: Client; asked: Asked; email: string; spaces: { id: string; name: string }[]; space: string }) {

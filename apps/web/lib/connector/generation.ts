@@ -24,18 +24,20 @@ import { runTurn } from "@/lib/slides/run-turn";
 import { markRunning } from "@/lib/slides/running";
 import { chooseInternal } from "@/lib/slides/internal-choice";
 import { internalNames } from "@/lib/slides/withheld";
-import { readOf, sourceBody } from "@/lib/slides/source-text";
+import { pageAttachments, readOf } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
+import { freePlaces, saveInBatch, type Batch } from "@/lib/connect/files";
 import { ConnectorError } from "./content";
-import { balanceUrl, logKind, refusal, studioUrl } from "./pages";
+import { studioUrl } from "@/lib/studio-url";
+import { balanceUrl, logKind, refusal } from "./pages";
 import { filesNotYours, GENERATION_START, MAX_ATTEMPTS, MAX_SOURCES, resumable } from "./limits";
-import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
+import { msg, sentence, SITE_PROBLEM, type Message } from "@/lib/i18n/errors";
 import { deadline, timeLeft, TURN_BUDGET_MS } from "@/lib/time-budget";
 
-/** The member a request speaks for, and the access token it came with: none when it came from an app they signed in to, which sees no token. */
-export type Caller = Membership & { tokenId?: string };
+/** The member a request speaks for, and what it came with: an access token, a connection of an app they signed in to, or the note that lets files into one batch of such an app. */
+export type Caller = Membership & { tokenId?: string; connectionId?: string; batch?: Batch };
 /** Schedules work for after the call has been answered. The route passes Next's `after`. */
 export type Later = (work: () => Promise<void>) => void;
 
@@ -47,12 +49,14 @@ export const reading = <T>(work: (begin: Begin) => Promise<T>, begin?: Begin) =>
 export const POLL = "Generating takes from half a minute to a few minutes. Call read_page with this id every 15 seconds until its status is \"ready\" or \"failed\"; do not poll faster, and stop after 10 minutes.";
 
 /** Goes with the names of internal columns wherever the connector reports them. */
-const INTERNAL_NOTE = "These columns or lines look internal to the company. Allpage leaves them out of what its model reads unless generate_page is called with include_internal_columns true. Tell the user which ones they are, and include them only when the user asks for them.";
+export const INTERNAL_NOTE = "These columns or lines look internal to the company. Allpage leaves them out of what its model reads unless generate_page is called with include_internal_columns true. Tell the user which ones they are, and include them only when the user asks for them.";
 
-/** An upload that was not kept, with the HTTP status that says why. */
+/** An upload that was not kept, with the HTTP status that says why. `said` is the reason for a person, where the message is for an app. */
 export class UploadRefused extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly said?: Message) { super(message); }
 }
+
+const batchFull = () => new UploadRefused(409, `This upload already has ${MAX_SOURCES} files, which is as many as one page takes. Nothing more is taken.`, msg("upload.full", { n: MAX_SOURCES }));
 
 type Deck = typeof decks.$inferSelect;
 type Read = Awaited<ReturnType<typeof readUpload>>;
@@ -60,13 +64,15 @@ type Read = Awaited<ReturnType<typeof readUpload>>;
 type Bytes = { name: string; mime: string | null; data: Uint8Array };
 
 /** Records a read file as a source; `key` is where it is already stored, else it is stored now. */
-async function keepFile(m: Membership, f: Bytes & { sourceUrl?: string; key?: string }, read: Read) {
+async function keepFile(m: Caller, f: Bytes & { sourceUrl?: string; key?: string }, read: Read) {
   const key = f.key ?? newKey(m.org.id, f.name);
   if (!f.key) await putObject(key, f.data, f.mime ?? undefined);
-  const [row] = await db.insert(knowledgeFiles).values({
+  const file: typeof knowledgeFiles.$inferInsert = {
     orgId: m.org.id, name: f.name, kind: read.kind, mime: f.mime, size: f.data.byteLength, storageKey: key, sourceUrl: f.sourceUrl ?? null,
     pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id, // kind-audit:ok
-  }).returning();
+  };
+  const row = m.batch ? await saveInBatch(m.batch.id, file) : (await db.insert(knowledgeFiles).values(file).returning())[0];
+  if (!row) throw batchFull();
   return row;
 }
 
@@ -74,16 +80,18 @@ async function keepFile(m: Membership, f: Bytes & { sourceUrl?: string; key?: st
  * Reads an uploaded file the way the site does and keeps it for a later generate_page. A file that cannot be
  * read is not kept, and the reason is the refusal. Throws NotBegun when it is too late to begin.
  */
-export async function keepUpload(m: Membership, f: Bytes & { key?: string }, begin: Begin) {
+export async function keepUpload(m: Caller, f: Bytes & { key?: string }, begin: Begin) {
   const data = f.data;
   if (data.byteLength === 0) throw new UploadRefused(400, "The file is empty.");
   if (data.byteLength > MAX_FILE_BYTES) throw new UploadRefused(413, "The file is over 50 MB.");
+  if (m.batch && !(await freePlaces(m.batch.id)).length) throw batchFull(); // before the reading, which costs the most
   let read: Read;
   try {
     read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id }, begin);
   } catch (e) {
     if (e instanceof NotBegun) throw e;
-    throw new UploadRefused(422, `Allpage could not read this file: ${sentence("en", describeFailure(e, msg("read.internal"), { stage: "read upload" }))}`);
+    const why = describeFailure(e, msg("read.internal"), { stage: "read upload" });
+    throw new UploadRefused(422, `Allpage could not read this file: ${sentence("en", why)}`, why);
   }
   const row = await keepFile(m, f, read);
   const internal = internalNames(row.sheets);
@@ -174,7 +182,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
       orgId: m.org.id, ownerId: m.user.id, kind, departmentId: null, period: null, title: title || provisionalTitle(instruction),
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
       lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
-    }).catch(refusal);
+    }, { auto: !title }).catch(refusal);
     await countUse(tx, m.user.id, "generation").catch(refusal);
     // each link locks its file, so they go in the order dropUnused locks them in
     if (fileIds.length) await tx.insert(deckSources).values([...fileIds].sort().map((fileId) => ({ deckId: deck.id, fileId })));
@@ -298,7 +306,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
         // the request's time limit counts from its start, and gathering the material spent part of it
         budgetMs: timeLeft(TURN_BUDGET_MS, startedAt),
         read: readOf(given),
-        attachments: given.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
+        attachments: pageAttachments(given),
       });
       if (turn.status === "failed") throw new UserError(turn.message);
     } else {

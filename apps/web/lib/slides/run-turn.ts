@@ -1,31 +1,28 @@
 // One AI turn on a web page or report, from the stored user message to the saved version. The studio's chat route
 // streams its events to the browser; the connector runs it with nobody listening.
-import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
 import type { DeckData } from "@webdeck/deck";
-import { db } from "@/lib/db";
-import { decks, type orgs } from "@/lib/db/schema";
+import type { decks, orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
 import { addCost, chargeTurn, noCost, whyNotStart } from "@/lib/charging";
-import { describeSaveError, logFailure } from "@/lib/errors";
+import { describeSaveError } from "@/lib/errors";
 import { describeAiError, logRun } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
 import { langCode, slidesText } from "@/lib/content-lang";
 import { wordsIn, type Receipt } from "@/lib/receipt";
 import { translate, type Lang } from "@/lib/i18n/core";
-import { nextTitle } from "@/lib/first-turn";
 import { NO_CARDS } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
 import { messagesForAi } from "./removed";
 import { markRunning } from "./running";
-import { readOf, sourcesText } from "./source-text";
+import { prepareSources, readOf, sourcesText } from "./source-text";
 import type { SourceFile } from "./sources";
 import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
 import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
 import { completedTurns } from "./turn";
+import { TurnAborted } from "@/lib/pages/lock";
 import { msg, type Message } from "@/lib/i18n/errors";
 
 const HISTORY_TURNS = 10;
@@ -48,14 +45,9 @@ export type TurnOutcome =
 export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; cards: typeof loadApprovedCards };
 const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, whyNotStart, charge: chargeTurn, cards: loadApprovedCards };
 
-async function rename(deckId: string, title: string) {
-  await db.update(decks).set({ title }).where(eq(decks.id, deckId));
-  revalidatePath("/home");
-}
-
 /**
  * Writes one turn: picks the reviewed product cards the instruction is about, streams the model, checks and saves
- * what it wrote as a new version with the assistant's reply, and names a page after its first draft. A call that is
+ * what it wrote as a new version with the assistant's reply. A call that is
  * cut off or that the parser rejects is repaired by up to MAX_REPAIRS further calls, which keep what was already
  * accepted. Nothing is saved when the turn still fails or the signal fires; the user message then stays without a
  * reply, which is how a failed turn is recognised, and the reason is the error of the turn's last row in the run log.
@@ -76,13 +68,15 @@ export async function runTurn(o: {
   data: DeckData; sources: SourceFile[];
   /** Whether the AI may answer with a question instead of a page; without it such a turn fails, with the answer as the reason. */
   mayAsk: boolean;
+  /** Token returned by `takeLock`; when set, save/reply verifies and clears it atomically inside `FOR UPDATE`. */
+  lockToken?: Date;
   signal: AbortSignal; onEvent?: (ev: TurnEvent) => void;
 }, io: TurnIo = defaultIo): Promise<TurnOutcome> {
   const { deck, org, userId, message, turnId, slideIndex, signal } = o;
   const cost = noCost();
   const release = markRunning(deck.id);
   const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error" | "model">) => {
-    addCost(cost, "text", run.usage);
+    addCost(cost, "text", run.usage, deck.id);
     return io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, turn: turnId, ...extra }, ...run }); // kind-audit:ok
   };
   const draft = newDraft();
@@ -95,7 +89,7 @@ export async function runTurn(o: {
   const attempt = async (repair: Repair | null): Promise<AttemptEnd> => {
     const started = Date.now();
     const parser = new ReportStreamParser();
-    let usage: Parameters<typeof logRun>[0]["usage"] = null;
+    let usage: Parameters<typeof logRun>[0]["usage"];
     let replied = false;
     let chars = 0;
     // the part being written, with the slides finished before it, so the next slide counts as a new part
@@ -159,6 +153,11 @@ export async function runTurn(o: {
   };
 
   try {
+    const prepared = prepareSources(o.sources);
+    if (!prepared.ok) {
+      await log({ stage: "start" }, { model: null, durationMs: 0, status: "failed", error: prepared.message });
+      return { status: "failed", message: prepared.message };
+    }
     const low = await io.whyNotStart(userId, true);
     if (low) {
       await log({ stage: "start" }, { model: null, durationMs: 0, status: "failed", error: low });
@@ -191,20 +190,18 @@ export async function runTurn(o: {
     o.onEvent?.({ type: "saving" });
     try {
       if (asked) {
-        await io.reply({ deckId: deck.id, slideIndex, reply: asked });
+        await io.reply({ deckId: deck.id, slideIndex, reply: asked, userId, lockToken: o.lockToken });
         return { status: "replied", reply: asked };
       }
       let receipt: Receipt | null = null;
       const work = { ...readOf(o.sources), wrote: wordsIn(slidesText(draft.slides.join("\n\n---\n\n"))).length };
       const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, noticeLang, rejected: draft.rejected,
-        userText: said.join("\n"),
+        userText: said.join("\n"), lockToken: o.lockToken,
         pay: async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "slides", cost, work }); },
       });
-      const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);
-      // the version is saved: a failed rename must not report the turn as unsaved
-      if (title) await rename(deck.id, title).catch((e) => logFailure("name page", e, { deck: deck.id }));
       return { status: "saved", receipt, ...saved };
     } catch (e) {
+      if (e instanceof TurnAborted) return { status: "aborted" };
       const reason = describeSaveError(e, { deck: deck.id });
       await log({ stage: "save" }, { durationMs: 0, status: "failed", error: reason });
       return { status: "failed", message: reason };

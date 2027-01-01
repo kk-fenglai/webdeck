@@ -234,7 +234,7 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 
 ### 给客户退款
 
-规则：充值后 14 天内，扣掉已经用的，剩下的退回。先存进来的先花，赠送的也一样；赠送的不退现金。余额是负数时，新充的钱先补上负数，补掉的暂时不能退。补掉的以后算谁的，看负数是怎么来的：
+规则：充值到账后 14 天内来信，扣掉到目前为止已经用的，剩下的退回（按 UTC 自然日算，从到账那天起，正好第 14 天来信仍在期限内；来信之后才处理的仍按来信那天算）。先存进来的先花，赠送的也一样；赠送的不退现金。余额是负数时，新充的钱先补上负数，补掉的暂时不能退。补掉的以后算谁的，看负数是怎么来的：
 
 - **退款或拒付造成的：只是垫着。** 拒付赢回来，或者那笔退款失败、钱回来了，垫的就还给后充的那笔。早先花掉的，仍然算在当初付钱的那一笔上。
 - **手工减余额造成的：算已经用掉，** 不会再还。
@@ -253,11 +253,28 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 
 **查出来的数只是上限，不等于可以退。** 账本不知道 Stripe 上的争议结束了没有，所以每一笔都要先在 Stripe 后台核对。争议（dispute）没有结束的，先挂起，一分都不退：争议期间 Stripe 不允许另外退款。
 
-1. 登录 Neon，选正式库，打开 **SQL Editor**，把邮箱换成客户的，运行：
+1. 登录 Neon，选正式库，打开 **SQL Editor**，把下面开头的邮箱换成客户的、把 `YYYY-MM-DD` 换成客户来信那天（按 UTC，例如 `2026-12-30`），运行：
 
    ```sql
-   with recursive account as materialized (
-     select b.id from balances b join users u on u.id = b.user_id where u.email = lower(trim('customer@example.com'))
+   with recursive params as materialized (
+     select lower(trim('customer@example.com')) as email, trim('YYYY-MM-DD') as mail_day
+   ), parsed as materialized (
+     select email, mail_day,
+       case when mail_day ~ '^\d{4}-\d{2}-\d{2}$' then split_part(mail_day, '-', 1)::int end as y,
+       case when mail_day ~ '^\d{4}-\d{2}-\d{2}$' then split_part(mail_day, '-', 2)::int end as m,
+       case when mail_day ~ '^\d{4}-\d{2}-\d{2}$' then split_part(mail_day, '-', 3)::int end as d
+     from params
+   ), input as materialized (
+     select email, mail_day,
+       case when y between 2000 and 2100 and m between 1 and 12 and d between 1 and (
+         case when m in (1, 3, 5, 7, 8, 10, 12) then 31
+           when m in (4, 6, 9, 11) then 30
+           when (y % 4 = 0 and y % 100 <> 0) or y % 400 = 0 then 29 else 28 end
+       ) then make_date(y, m, d) end as mail_date,
+       (now() at time zone 'UTC')::date as today_utc
+     from parsed
+   ), account as materialized (
+     select b.id from balances b join users u on u.id = b.user_id join input on u.email = input.email
    ), entries as materialized (
      select l.* from ledger l join account on account.id = l.balance_id
    ), added as materialized ( -- 每一笔存入，充值和赠送都算，按先后编号
@@ -297,15 +314,21 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
        ) g
      ) now
    ), judged as (
-     select a.*, trunc(w.rest[a.n] / 1000000, 2) as dollars, a.at < now() - interval '14 days' as late,
+     select a.*, i.mail_day, i.mail_date, i.today_utc,
+       trunc(w.rest[a.n] / 1000000, 2) as dollars,
+       i.mail_date > a.at::date + interval '14 days' as late,
        -- 有过拒付，而且还有钱没回来。争议还在进行，还是已经输了，账本分不出来
        exists (select from entries e where e.kind = 'adjustment' and e.ref = a.ref and e.reason = 'dispute')
          and (select sum(t.micros) from taken_back t where t.ref = a.ref) < 0 as disputed
-     from added a cross join (select rest from walk order by id desc limit 1) w where a.paid
+     from added a cross join input i cross join (select rest from walk order by id desc limit 1) w where a.paid
    )
    select at as "到账时间", round(micros / 1000000.0, 2) as "美元", replace(ref, 'stripe:', '') as "付款编号",
-     case when late then 0 else dollars end as "最多可退美元",
-     case when late then '不能退：超过 14 天'
+     case when mail_date is null or mail_date > today_utc or at::date > mail_date or late then 0 else dollars end as "最多可退美元",
+     case when mail_day in ('', 'YYYY-MM-DD') then '先填来信日期：把查询开头的 YYYY-MM-DD 换成客户来信那天（UTC）'
+       when mail_date is null then '先检查来信日期：日期无效，请按 YYYY-MM-DD（UTC）填写'
+       when mail_date > today_utc then '先检查来信日期：不能填将来的日期（按 UTC 算）'
+       when at::date > mail_date then '不能退：这笔在来信之后才到账'
+       when late then '不能退：超过 14 天'
        when dollars = 0 then '不能退：已经用完、退过，或被银行收回'
        when disputed then '先不要退：有拒付，Stripe 上确认争议已经结束才能退'
        else '先查 Stripe：确认没有进行中的争议才能退' end as "能不能退"
@@ -313,11 +336,11 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
    ```
 
 2. 写着「不能退」的，到此为止。其余的，拿付款编号到 Stripe 后台搜到这一笔，**先看它的争议和退款记录：**
-   - 有争议还没有结果（等待回应、审核中、申诉中，或者银行还只是来询问）：**挂起，不退。** 等 Stripe 上写明赢了或输了，从第 1 步重新来。查询写着「先查 Stripe」的也可能有争议，通知还没到。
+   - 有未结束的争议或银行询问（等待回应、审核中、申诉中，或银行询问中）：**挂起，不退。** 等 Stripe 写明赢了、输了，或询问关闭且未升级成争议（`warning_closed`），从第 1 步重新来。查询写着「先查 Stripe」的也可能有争议，通知还没到。
    - 有退款还在处理，或者 Stripe 上的退款和余额页对不上：等它有了结果、余额也对上了，从第 1 步重新来。
-   - 没有争议，或者争议都结束了，也没有处理中的退款：继续第 3 步。写着「先不要退」的，争议结束后仍然会这样写，以 Stripe 上的结果为准。
+   - 没有争议，或争议和询问都已结束（含 `warning_closed`），也没有处理中的退款：继续第 3 步。写着「先不要退」的，争议结束后仍然会这样写，以 Stripe 上的结果为准。
 3. **点退款之前再运行一次查询，** 按新的数退。从查完到点退款，客户可能又花了钱。
-4. 在 Stripe 上点退款，金额填「最多可退美元」那一列的数。没用过的，这个数就是全额。Stripe 上显示的可退金额更少时，先不要退，查清楚为什么。
+4. 在 Stripe 上点退款，金额填「最多可退美元」那一列的数。没用过且之前没退过的，这个数就是全额；已部分退过的只退剩下的。Stripe 上显示的可退金额更少时，先不要退，查清楚为什么。
 5. 余额会自动减少，客户在余额页能看到这一笔。Stripe 当初收的手续费不会退给我们。
 
 客户向银行拒付时，余额也会自动减少，赢回来会自动加回。钱已经花掉、不够减的，余额变成负数：在补上之前不能让 Allpage 的 AI 写，用自己的 AI 写不受影响。
@@ -337,9 +360,9 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 update users set plan = 'paid' where email = 'customer@example.com';
 ```
 
-打开以后，客户的余额低于 1 美元，或本月花费超过客户自己在余额页设的数时，会收到一封提醒邮件。它和其他邮件用同一个 `RESEND_API_KEY`。1 美元这个数在 `apps/web/lib/account-alerts.ts` 开头。
+打开以后，客户的余额低于 1 美元，或本月花费超过客户自己在余额页设的数时，会收到一封提醒邮件。它和其他邮件用同一个 `RESEND_API_KEY`。页面上的提醒用同一个数。
 
-倍数、配图是否收费、开始代写要有多少余额，都写在 `apps/web/lib/charging.ts` 开头。
+1 美元这个数、倍数、“做一份大概多少钱”、配图是否收费、开始代写要有多少余额，都写在 `apps/web/lib/charging.ts` 开头。改倍数，“大概多少钱”跟着变；换模型要重新量，再改那里的数。
 
 ## 打开 Google 和 Microsoft 登录
 

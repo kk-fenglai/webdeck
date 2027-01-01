@@ -152,3 +152,9 @@ test("nothing to draw reports no progress", async () => {
     signal: new AbortController().signal, onProgress: (...a) => seen.push(a) }, fakeIo().io);
   assert.deepEqual(seen, []);
 });
+
+test("each drawn picture in the page says what it took, also when the model did not say", async () => {
+  const usage = { input_tokens: 1, output_tokens: 1, cost_micros: 40_000 };
+  const f = fakeIo({ generate: async (prompt) => { if (prompt === "bad") throw new Error("model down"); return prompt === "told" ? { ...png, usage } : { ...png, usage: null }; } });
+  assert.deepEqual((await run(`${gen("told")}${gen("silent")}${gen("bad")}${file("f-mine")}`, f.io)).used, [usage, null]);
+});

@@ -16,14 +16,14 @@ const byKey = <T>(items: Record<string, T>) => Object.keys(items).sort().map((ke
 /** Which slides and numbers the publish dialog showed. */
 export const publishMark = (markdown: string, data: DeckData) => digest(JSON.stringify([markdown, byKey(data.values), byKey(data.charts)]));
 
-type DraftSet = Partial<Omit<typeof decks.$inferInsert, "markdown" | "title">> & { markdown: string; title?: unknown };
+type DraftSet = Partial<Omit<typeof decks.$inferInsert, "markdown" | "title">> & { markdown: string };
 
 /**
  * Replaces the draft that `base` marks. False, with nothing written, when the draft is another one by now or, with
  * `unlessHeld`, while an AI turn holds the page.
  */
 export async function writeDraft(exec: DbExecutor, deckId: string, base: string, set: DraftSet, { unlessHeld = false } = {}): Promise<boolean> {
-  const rows = await exec.update(decks).set(set as Partial<typeof decks.$inferInsert>)
+  const rows = await exec.update(decks).set(set)
     .where(and(eq(decks.id, deckId), sql`encode(sha256(convert_to(${decks.markdown}, 'UTF8')), 'hex') = ${base}`, unlessHeld ? notHeld(new Date()) : undefined))
     .returning();
   return rows.length > 0;

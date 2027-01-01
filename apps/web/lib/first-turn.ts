@@ -62,8 +62,6 @@ function openingWords(message: string): string {
   const inWord = /[\p{L}\p{N}]$/u.test(head) && /^[\p{L}\p{N}]/u.test(line.slice(head.length));
   return ((inWord && BEGUN.test(line.slice(head.length)[0]) && head.replace(BEGUN, "").trim()) || head).trim();
 }
-/** Whether a page's name is the opening words of a request. Pages made before 2026-12-23 were named by a plain cut at 40. */
-const isOpening = (name: string, message: string) => name === openingWords(message) || name === oneLine(message).slice(0, LONGEST).trim();
 
 /** What a page started from this request is called: the title it asks for, or else its opening words until there is a cover title. */
 export const provisionalTitle = (message: string) => askedTitle(message) ?? openingWords(message);
@@ -83,24 +81,12 @@ export function coverTitle(markdown: string): string | null {
 }
 
 /**
- * The new name of a page whose own title went from `before` to `after` (null: it has none), or null to keep `current`.
- * `messages` are the requests made for the page, oldest first. A title they ask for is the page's name, and only another
- * one they ask for replaces it. A name taken from the opening words of one of them, or from the page's title, follows
- * the title. A name the author typed stays.
+ * The name of a project nobody named, once its own title is `own` (null: it has none, and the name stays). `messages` are
+ * the requests made for it, oldest first. A title they ask for may be that of one page or table, so it names the project only
+ * once its own title is the same. From then on only a later one they ask for replaces it, in the same way.
  */
-export function followTitle(current: string, before: string | null, after: string | null, messages: string[] = []): string | null {
+export function followTitle(current: string, own: string | null, messages: string[]): string {
   const asked = messages.map(askedTitle).filter((t) => t !== null);
-  const next = asked.includes(current) ? (after !== before && after !== null && asked.includes(after) ? after : current)
-    : messages.some((m) => isOpening(current, m)) ? asked.at(-1) ?? after
-    : before === current ? after
-    : current;
-  return next === current ? null : next;
-}
-
-/**
- * The page's new name after its Markdown went from `before` to `after`, or null to keep `current`: followTitle
- * with the cover as the page's title.
- */
-export function nextTitle(current: string, before: string, after: string, messages: string[] = []): string | null {
-  return followTitle(current, coverTitle(before), coverTitle(after), messages);
+  if (asked.includes(current) && own !== asked.at(-1)) return current;
+  return own ?? current;
 }
