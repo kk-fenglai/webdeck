@@ -1,6 +1,7 @@
 // Files from someone whose AI app they signed in to: by the commands the app is given, run as they are, and by the page where
 // the person adds them. What gets in, as it was sent, and what does not. The site's own tools, page and routes run against a
 // real database.
+import "../extract/test-reader";
 import { actAs, form } from "../test-session";
 import { closed, migrated } from "../db/test-db";
 import test, { after, before, beforeEach, mock } from "node:test";

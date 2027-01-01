@@ -1,9 +1,10 @@
 // Keeps spreadsheet cells (raw value + display text) so numbers can be traced to a cell. Pure, no DB.
 import * as XLSX from "xlsx";
 import { msg } from "../i18n/errors";
+import { MAX_CELLS } from "./read-limits";
 import { UnreadableFile } from "./sniff";
 
-export const MAX_SHEET_CELLS = 50_000;
+export const MAX_SHEET_CELLS = MAX_CELLS;
 
 export type SheetCell = { v: number | string | boolean; w?: string; t: "n" | "s" | "b" | "d" };
 export type SheetCells = { name: string; range: string; truncated: boolean; cells: Record<string, SheetCell> };
