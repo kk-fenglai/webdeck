@@ -122,9 +122,10 @@ test("the button says uploading only while files are on their way, and the same 
 test("an upload the server does not answer: the button works again and the form says what to do", async () => {
   const f = await openForm();
   await f.choose(file("a.csv"));
-  const insert = db.insert.bind(db) as (table: unknown) => unknown;
+  const pgProto = Object.getPrototypeOf(Object.getPrototypeOf(db)) as { insert: (table: unknown) => unknown };
+  const origInsert = pgProto.insert;
   // the file itself arrives; what fails is recording it
-  const broken = mock.method(db, "insert", (table: unknown) => { if (table === knowledgeFiles) throw new Error("MARK connection lost"); return insert(table); });
+  const broken = mock.method(pgProto, "insert", function (this: unknown, table: unknown) { if (table === knowledgeFiles) throw new Error("MARK connection lost"); return origInsert.call(this, table); });
   try { await f.click().catch(() => {}); } finally { broken.mock.restore(); }
   assert.deepEqual(f.button(), { text: "Upload and extract", off: false });
   assert.match(f.says(), /a\.csv · We didn.t hear back, so we can.t tell whether this file arrived\. Refresh the page, and upload it again only if it isn.t in the list/);
@@ -136,9 +137,10 @@ test("three files and the server breaks off on the second: the first and the thi
   const listed: string[][] = [];
   const f = await openForm({ onSend: async () => { listed.push(await names()); } });
   await f.choose(file("a.csv"), file("b.csv"), file("c.csv"));
-  const insert = db.insert.bind(db) as (table: unknown) => { values: (row: { name?: string }) => unknown };
-  const broken = mock.method(db, "insert", (table: unknown) => {
-    const into = insert(table), values = into.values.bind(into);
+  const pgProto = Object.getPrototypeOf(Object.getPrototypeOf(db)) as { insert: (table: unknown) => { values: (row: { name?: string }) => unknown } };
+  const origInsert = pgProto.insert;
+  const broken = mock.method(pgProto, "insert", function (this: unknown, table: unknown) {
+    const into = origInsert.call(this, table), values = into.values.bind(into);
     return table === knowledgeFiles ? Object.assign(into, { values: (row: { name?: string }) => { if (row.name === "b.csv") throw new Error("MARK connection lost"); return values(row); } }) : into;
   });
   try { await f.click(); } finally { broken.mock.restore(); }

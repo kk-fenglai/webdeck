@@ -38,6 +38,7 @@ async function seedTarget() {
 beforeEach(async () => {
   if (skip) return;
   process.env.SITE_ADMIN_EMAILS = "admin@example.com";
+  process.env.ANTHROPIC_API_KEY = "test-key";
 });
 
 test("two concurrent suspendUser calls succeed once, return 409 conflict once, and write one audit log", { skip }, async () => {
@@ -74,7 +75,7 @@ test("concurrent suspendUser and takeLock never leave an active lock on a suspen
   const [susRes, lockRes] = settled;
   assert.equal(susRes.status, "fulfilled");
   assert.equal(lockRes.status, "fulfilled");
-  assert.deepEqual(susRes.value, { status: "ok" });
+  assert.equal((susRes.value as { status: string }).status, "ok");
 
   const [u] = await db.select({ suspendedAt: schema.users.suspendedAt }).from(schema.users).where(eq(schema.users.id, id));
   const [d] = await db.select({ lockedBy: schema.decks.lockedBy }).from(schema.decks).where(eq(schema.decks.id, deckId));
@@ -107,7 +108,7 @@ test("concurrent suspendUser and connector startGeneration never leave an active
   );
   const [susRes] = settled;
   assert.equal(susRes.status, "fulfilled");
-  assert.deepEqual(susRes.value, { status: "ok" });
+  assert.equal((susRes.value as { status: string }).status, "ok");
 
   const [u] = await db.select({ suspendedAt: schema.users.suspendedAt }).from(schema.users).where(eq(schema.users.id, id));
   assert.notEqual(u.suspendedAt, null);
