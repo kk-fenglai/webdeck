@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { requireLevel } from "@/lib/slides/permissions";
-import { activeTurnMessageId, lockView, stopLock, turnStatusOf, type LockView, type StoppedMessage, type TurnStatus } from "@/lib/pages/lock";
+import { activeTurnMessageId, lockView, messageArrivedAfter, stopLock, turnStatusOf, type LockView, type StoppedMessage, type TurnStatus } from "@/lib/pages/lock";
 import { msg, type Refused } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
@@ -34,12 +34,16 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const messageId = view.state === "mine" && deck.lockedUntil ? await activeTurnMessageId(deck.id, m.user.id, deck.lockedUntil) : undefined;
   const queriedMessageId = req.nextUrl.searchParams.get("messageId")?.trim() || null;
   const turnStatus = queriedMessageId && view.state !== "mine" ? await turnStatusOf(deck.id, queriedMessageId) : undefined;
+  const sha = req.nextUrl.searchParams.get("sha")?.trim() || null;
+  const after = req.nextUrl.searchParams.get("after")?.trim() || null;
+  const arrived = sha && /^[0-9a-f]{64}$/i.test(sha) ? await messageArrivedAfter(deck.id, m.user.id, after, sha) : undefined;
 
   return NextResponse.json(
     {
       ...view,
       ...(messageId ? { messageId } : {}),
       ...(turnStatus ? { turnStatus } : {}),
+      ...(arrived !== undefined ? { arrived } : {}),
       changedAt: deck.updatedAt.toISOString(),
     } satisfies LockView,
     { headers: { "cache-control": "no-store" } },

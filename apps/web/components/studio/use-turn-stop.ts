@@ -141,6 +141,7 @@ export function useTurnStop(opts: {
   restoreAttachments: (files: { id: string; name: string }[]) => void;
   chatAbort: MutableRefObject<AbortController | null>;
   refresh: () => void;
+  onStopped?: () => void;
 }) {
   const { stopping, setStopping } = opts;
   const [stoppedNotice, setStoppedNotice] = useState(false);
@@ -189,6 +190,7 @@ export function useTurnStop(opts: {
     latest.current.restoreText(entry.message);
     latest.current.restoreAttachments(entry.attachments);
     setStoppedNotice(true);
+    latest.current.onStopped?.();
   }
 
   // On initial mount after a reload, recover prompt & attachments if a prior DELETE /lock succeeded but its response was lost.
@@ -265,6 +267,7 @@ export function useTurnStop(opts: {
       latest.current.restoreText(pending.text);
       latest.current.restoreAttachments(pending.files);
       setStoppedNotice(true);
+      latest.current.onStopped?.();
       writePendingStop(userId, deckId, null);
     };
 
@@ -395,6 +398,7 @@ export function useTurnStop(opts: {
             latest.current.restoreAttachments(pending.files);
           }
           setStoppedNotice(true);
+          latest.current.onStopped?.();
         }
       } else if (alreadyKeptOnServer) {
         writePendingStop(userId, deckId, null);
@@ -421,6 +425,7 @@ export function useTurnStop(opts: {
             latest.current.restoreAttachments(stashed.files);
           }
           setStoppedNotice(true);
+          latest.current.onStopped?.();
           latest.current.refresh();
         }
       }
