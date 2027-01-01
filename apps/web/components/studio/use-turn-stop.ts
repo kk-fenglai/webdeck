@@ -203,6 +203,12 @@ export function useTurnStop(opts: {
     // Server still holds this exact turn's lock: keep pending so the user can retry Stop.
     if (lock.state === "mine" && lock.token === pending.token) return;
 
+    // If the server already moved to a newer version / updatedAt, the turn (or a newer save) won — discard stash.
+    if (versionChanged(kind, { versionId, changedAt: getChangedAt() }, { versionId: pending.baseVersionId, changedAt: pending.baseChangedAt })) {
+      writePendingStop(userId, deckId, null);
+      return;
+    }
+
     // When we know this turn's exact server messageId, check it directly:
     // stopLock deletes the user message, while saved (including reply-only) and failed turns keep it.
     if (pending.messageId) {
@@ -216,11 +222,7 @@ export function useTurnStop(opts: {
       return;
     }
 
-    // Fallback for stashes without messageId: compare version / user message count / text.
-    if (versionChanged(kind, { versionId, changedAt: getChangedAt() }, { versionId: pending.baseVersionId, changedAt: pending.baseChangedAt })) {
-      writePendingStop(userId, deckId, null);
-      return;
-    }
+    // Fallback for stashes without messageId: compare user message count / text.
     const hasMessageOnServer = pending.baseUserCount !== undefined
       ? messages.filter((m) => m.role === "user").length > pending.baseUserCount
       : messages.some(
