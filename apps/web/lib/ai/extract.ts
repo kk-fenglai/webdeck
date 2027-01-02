@@ -224,45 +224,14 @@ function indexedRows(text: string): { r: number; cells: string[] }[] {
 }
 const tableRows = (text: string): string[][] => indexedRows(text).map((x) => x.cells);
 
-const NOTE_LABEL = /^(?:注|备注|说明|提示|注意|温馨提示|notes?|remarks?|disclaimer|p\.?s\.?)\s*(?:[:：、.，,。\s]|$)/i;
+const BRAND_COL = /(?:brand|品牌|商标)/i;
+const NOTE_CELL = /^(?:注|备注|说明|提示|温馨提示|notes?|remarks?)\s*[:：]?$/i;
 
 function parseMerges(merges?: string[]): XLSX.Range[] {
   if (!merges?.length) return [];
   return merges.flatMap((m) => {
     try { return [XLSX.utils.decode_range(m)]; } catch { return []; }
   });
-}
-
-/**
- * Whether a row without its own model cell is structurally a product row, shared by vertical-merge inheritance and
- * missed-row counting: not a total/subtotal, not a merged sub-header, not a note row, and fills enough open columns.
- */
-function isProductRow(
-  row: string[],
-  bi: number,
-  r: number,
-  open: string[],
-  iModel: number,
-  headerExcelRow: number,
-  sheetMerges: XLSX.Range[],
-  mergedValue: (r: number, col: number) => string,
-): boolean {
-  if (row.some((c) => c && isTotal(c))) return false;
-  if (
-    bi === 0
-    && row.every((c) => !/\d/.test(c))
-    && sheetMerges.some((m) => m.s.r === headerExcelRow && m.e.r >= r)
-  ) return false;
-  const openCols = open.flatMap((h, i) => (h && i !== iModel ? [i] : []));
-  const ownOpen = openCols.flatMap((i) => (row[i] ? [row[i]] : []));
-  if (!ownOpen.length) return false;
-  const mergedNonModel = open.reduce((n, _, i) => n + (i !== iModel && mergedValue(r, i) ? 1 : 0), 0);
-  const unmergedNonModelCols = Math.max(open.length, row.length) - 1 - mergedNonModel;
-  const ownNonModel = row.filter((c, i) => c && i !== iModel).length;
-  if (unmergedNonModelCols >= 2 && ownNonModel < 2) return false;
-  const first = row.find(Boolean) ?? "";
-  if (NOTE_LABEL.test(headerText(first))) return false;
-  return true;
 }
 
 const ITEM_NAMES = [/^item[\s_/-]*(?:names?(?![a-z])|品名|名称)/i, /^item[\s_-]*desc/i, /^items?$/i];
@@ -277,8 +246,12 @@ function nameColumn(header: string[], rows: string[][], model: number): number {
   return -1;
 }
 
-const TOTAL = /^(?:合计|总计|小计|共计|(?:sub|grand)?[\s-]*total)\s*(?:金额|数量|amount|qty|quantity|price)?\s*(?:[(（:：].*)?$/i;
-const isTotal = (cell: string) => TOTAL.test(headerText(cell));
+const TOTAL_ZH = /(?:小计|合计|总计|共计|汇总|总金额|总价)/;
+const TOTAL_EN = /(?:\b(?:sub|grand)[\s-]*total\b|^total(?:\s*(?:[:：(（].*|(?:amount|qty|quantity|price|usd|eur|rmb|cny|gbp|sum|cost|value)\b.*))?$)/i;
+const isTotal = (cell: string) => {
+  const t = headerText(cell);
+  return TOTAL_ZH.test(t) || TOTAL_EN.test(t);
+};
 
 const HAS_CURRENCY = /[a-z\p{Sc}元]|人民币|美金/iu;
 const PRICE_WORD = String.raw`(?:unit\s*)?price|单?价|报价|售价`;
@@ -322,9 +295,12 @@ function readTables(pages: PageText[], kept: string[]): Extraction {
     const headerExcelRow = indexed[hi].r;
     const rowByExcel = new Map(indexed.map((x) => [x.r, x.cells]));
     const sheetMerges = parseMerges(p.merges);
+    const mergedHit = (r: number, col: number): XLSX.Range | undefined => {
+      if (col < 0 || !sheetMerges.length) return undefined;
+      return sheetMerges.find((m) => m.s.c === col && m.e.c === col && m.s.r > headerExcelRow && m.s.r < r && r <= m.e.r);
+    };
     const mergedValue = (r: number, col: number): string => {
-      if (col < 0 || !sheetMerges.length) return "";
-      const hit = sheetMerges.find((m) => m.s.c === col && m.e.c === col && m.s.r > headerExcelRow && m.s.r < r && r <= m.e.r);
+      const hit = mergedHit(r, col);
       return hit ? (rowByExcel.get(hit.s.r)?.[col] ?? "") : "";
     };
     const header = rows[hi];
@@ -333,11 +309,21 @@ function readTables(pages: PageText[], kept: string[]): Extraction {
     const { model: iModel, code: iCode } = modelColumns(header, bodyCells);
     const internal = internalColumns(rows, hi, (i) => i === iModel || i === iCode, iModel);
     const open = header.map((h, i) => (internal.has(i) ? "" : h));
+    const openCols = open.flatMap((h, i) => (h && i !== iModel ? [i] : []));
     const asked = [...internal].filter(([, name]) => kept.includes(name));
     const before = out.length;
     const idx = (re: RegExp) => open.findIndex((h, i) => i !== iModel && re.test(h));
     const iName = nameColumn(open, bodyCells, iModel), iPrice = idx(COL.price), iMoq = idx(COL.moq), iLead = idx(COL.lead), iCerts = idx(COL.certs), iPack = idx(COL.packing), iCat = idx(COL.category);
     const known = new Set([iModel, iName, iPrice, iMoq, iLead, iCerts, iPack, iCat].filter((i) => i >= 0));
+    const findMergedModel = (r: number) => {
+      for (const col of [iModel, iCode]) {
+        const hit = mergedHit(r, col);
+        const anchor = hit ? rowByExcel.get(hit.s.r) : undefined;
+        const value = anchor?.[col] ?? "";
+        if (hit && anchor && value) return { value, anchor };
+      }
+      return null;
+    };
     for (let bi = 0; bi < body.length; bi++) {
       const { r, cells: row } = body[bi];
       const ownModel = row[iModel];
@@ -345,9 +331,34 @@ function readTables(pages: PageText[], kept: string[]): Extraction {
       // A row with its own model is a product whatever its other cells say: TOTAL is also a brand.
       let model = ownModel || (hasOwnCode ? row[iCode] : "");
       if (!model) {
-        if (!isProductRow(row, bi, r, open, iModel, headerExcelRow, sheetMerges, mergedValue)) continue;
-        model = mergedValue(r, iModel) || mergedValue(r, iCode);
-        if (!model) { noModel++; continue; }
+        const ownOpenCols = openCols.filter((i) => Boolean(row[i]));
+        if (!ownOpenCols.length) continue;
+        if (bi === 0 && row.every((c) => !/\d/.test(c)) && sheetMerges.some((m) => m.s.r === headerExcelRow && m.e.r >= r)) continue;
+        if (row.some((c, i) => c && i !== iModel && !BRAND_COL.test(header[i] ?? "") && isTotal(c))) continue;
+        const firstOwn = row.find(Boolean) ?? "";
+        if (!(iPrice >= 0 && row[iPrice]) && NOTE_CELL.test(headerText(firstOwn))) continue;
+        if (ownOpenCols.length === 1 && sheetMerges.some((m) => m.s.r <= r && r <= m.e.r && m.e.c > m.s.c && m.s.c === ownOpenCols[0])) continue;
+
+        const inherited = findMergedModel(r);
+        const filledNonModel = openCols.filter((i) => Boolean(row[i] || mergedValue(r, i))).length;
+        const minFilled = Math.min(2, Math.max(header.length, row.length) - 1);
+        if (!inherited) {
+          if (filledNonModel >= minFilled) noModel++;
+          continue;
+        }
+        if (isTotal(inherited.value)) continue;
+        if (filledNonModel < minFilled) {
+          if (!(ownOpenCols.length === 1 && ownOpenCols[0] === iName && !/\d/.test(row[iName]))) noModel++;
+          continue;
+        }
+        // When a merged-model row lacks the anchor's price and carries a different unmerged name, it is ambiguous: leave it out and report it.
+        const missingPrice = iPrice >= 0 && Boolean(inherited.anchor[iPrice]) && !row[iPrice] && !mergedValue(r, iPrice);
+        const differentName = iName >= 0 && !mergedValue(r, iName) && row[iName] !== (inherited.anchor[iName] ?? "");
+        if (missingPrice && differentName) {
+          noModel++;
+          continue;
+        }
+        model = inherited.value;
       }
       if (isTotal(model)) continue;
       const cell = (i: number) => (i >= 0 ? row[i] || mergedValue(r, i) : "");

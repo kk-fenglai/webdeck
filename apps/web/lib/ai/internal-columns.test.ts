@@ -466,3 +466,132 @@ test("a table where every row lacks a model produces zero cards and explains why
   assert.equal(file.error, null);
   assert.match(extract.noCardsReason(file), /型号那一列下面是空的/);
 });
+
+test("merged-model variant rows with empty unmerged columns (C-1 colors, unmerged price, tiered price) are kept instead of silently dropped", async () => {
+  const colorsWithEmptyImage = await upload(await sheet([
+    ["型号", "图片", "品名", "颜色", "价格"],
+    ["C-1", "", "电锯", "红", 10],
+    ["", "", "", "蓝", ""],
+    ["", "", "", "黑", ""],
+    ["C-2", "", "刨床", "红", 40],
+  ], ["A2:A4", "C2:C4", "E2:E4"]), "xlsx");
+  assert.deepEqual(
+    (await cardsOf(colorsWithEmptyImage)).map((c) => [c.model, c.name, c.specs["颜色"]?.value, c.priceRange?.value]),
+    [
+      ["C-1", "电锯", "红", "10"],
+      ["C-1", "电锯", "蓝", "10"],
+      ["C-1", "电锯", "黑", "10"],
+      ["C-2", "刨床", "红", "40"],
+    ],
+  );
+  assert.equal((await fileOf(colorsWithEmptyImage)).error, null);
+
+  const priceOnFirstRowOnly = await upload(await sheet([
+    ["型号", "品名", "颜色", "价格"],
+    ["C-1", "电锯", "红", 10],
+    ["", "", "蓝", ""],
+    ["C-2", "刨床", "红", 40],
+  ], ["A2:A3", "B2:B3"]), "xlsx");
+  assert.deepEqual(
+    (await cardsOf(priceOnFirstRowOnly)).map((c) => [c.model, c.name, c.specs["颜色"]?.value, c.priceRange?.value ?? null]),
+    [
+      ["C-1", "电锯", "红", "10"],
+      ["C-1", "电锯", "蓝", null],
+      ["C-2", "刨床", "红", "40"],
+    ],
+  );
+  assert.equal((await fileOf(priceOnFirstRowOnly)).error, null);
+
+  const tieredPriceWithEmptyRemark = await upload(await sheet([
+    ["型号", "品名", "规格", "价格", "备注"],
+    ["C-1", "电锯", "A", 10, ""],
+    ["", "", "", 20, ""],
+    ["C-2", "刨床", "B", 40, ""],
+  ], ["A2:A3", "B2:B3", "C2:C3"]), "xlsx");
+  assert.deepEqual(
+    (await cardsOf(tieredPriceWithEmptyRemark)).map((c) => [c.model, c.name, c.specs["规格"]?.value, c.priceRange?.value]),
+    [
+      ["C-1", "电锯", "A", "10"],
+      ["C-1", "电锯", "A", "20"],
+      ["C-2", "刨床", "B", "40"],
+    ],
+  );
+  assert.equal((await fileOf(tieredPriceWithEmptyRemark)).error, null);
+});
+
+test("subtotal variants like S-1 小计 and merged payment terms never become fake product cards", async () => {
+  for (const label of ["S-1 小计", "电锯小计", "本页小计", "合计人民币", "总金额", "总价", "汇总", "Subtotal K-1", "Total USD"]) {
+    const id = await upload(await sheet([
+      ["型号", "品名", "规格", "价格"],
+      ["S-1", "电锯", "A", 10],
+      ["", "电锯", "B", 20],
+      ["", label, "", 30],
+      ["S-2", "刨床", "C", 40],
+    ], ["A2:A4"]), "xlsx");
+    assert.deepEqual(
+      (await cardsOf(id)).map((c) => [c.model, c.name, c.priceRange?.value]),
+      [["S-1", "电锯", "10"], ["S-1", "电锯", "20"], ["S-2", "刨床", "40"]],
+      `subtotal label "${label}" must not create a fake card`,
+    );
+  }
+
+  const payTerms = await upload(await sheet([
+    ["型号", "品名", "规格", "价格"],
+    ["K-1", "电锯", "A", 10],
+    ["", "电锯", "B", 20],
+    ["", "付款条款", "T/T 30%", ""],
+    ["K-2", "刨床", "C", 40],
+  ], ["A2:A4"]), "xlsx");
+  assert.deepEqual(
+    (await cardsOf(payTerms)).map((c) => [c.model, c.name, c.priceRange?.value]),
+    [["K-1", "电锯", "10"], ["K-1", "电锯", "20"], ["K-2", "刨床", "40"]],
+  );
+  assert.equal(extract.noModelCount((await fileOf(payTerms)).error), 1);
+  assert.match(await said(payTerms, "zh"), /1 行没有型号/);
+  assert.match(await said(payTerms, "en"), /without a model number.*1/i);
+});
+
+test("ambiguous merged-model rows with only one own cell are not made into cards and are explicitly reported as left out", async () => {
+  const priceOnly = await upload(await sheet([
+    ["型号", "品名", "规格", "价格"],
+    ["K-1", "电锯", "A", 10],
+    ["", "", "", 20],
+    ["K-2", "刨床", "C", 40],
+  ], ["A2:A3"]), "xlsx");
+  assert.equal((await cardsOf(priceOnly)).length, 2);
+  assert.equal(extract.noModelCount((await fileOf(priceOnly)).error), 1);
+  assert.match(await said(priceOnly, "zh"), /1 行没有型号/);
+  assert.match(await said(priceOnly, "en"), /without a model number.*1/i);
+
+  const specOnly = await upload(await sheet([
+    ["型号", "品名", "规格", "价格"],
+    ["K-1", "电锯", "A", 10],
+    ["", "", "B", ""],
+    ["K-2", "刨床", "C", 40],
+  ], ["A2:A3"]), "xlsx");
+  assert.equal((await cardsOf(specOnly)).length, 2);
+  assert.equal(extract.noModelCount((await fileOf(specOnly)).error), 1);
+});
+
+test("brand TOTAL, PS foam sheet, and Note paper are never silently dropped by word lists", async () => {
+  const mergedBrandTotal = await upload(await sheet([
+    ["型号", "品牌", "规格", "价格"],
+    ["K-1", "TOTAL", "A", 10],
+    ["", "TOTAL", "B", 20],
+    ["K-2", "TOTAL", "C", 40],
+  ], ["A2:A3"]), "xlsx");
+  assert.equal((await cardsOf(mergedBrandTotal)).length, 3);
+  assert.equal((await fileOf(mergedBrandTotal)).error, null);
+
+  const blankBrandTotal = await upload(await csv("型号,品牌,品名,价格\nK-1,TOTAL,锯,10\n,TOTAL,刨,20\nK-2,TOTAL,钻,40\n"), "csv");
+  assert.equal((await cardsOf(blankBrandTotal)).length, 2);
+  assert.equal(extract.noModelCount((await fileOf(blankBrandTotal)).error), 1);
+
+  const psFoam = await upload(await csv("Model,Name,Price\nK-1,PS foam board,10\n,PS foam sheet,20\nK-2,Saw,40\n"), "csv");
+  assert.equal((await cardsOf(psFoam)).length, 2);
+  assert.equal(extract.noModelCount((await fileOf(psFoam)).error), 1);
+
+  const notePaper = await upload(await csv("Model,Name,Price\nK-1,Pen,10\n,Note paper,20\nK-2,Saw,40\n"), "csv");
+  assert.equal((await cardsOf(notePaper)).length, 2);
+  assert.equal(extract.noModelCount((await fileOf(notePaper)).error), 1);
+});
