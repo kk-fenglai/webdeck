@@ -1,19 +1,28 @@
 // Knowledge file → product cards. Spreadsheets are parsed deterministically; prose (PDF / PPTX / DOCX / URL) goes through the model
 // with a schema that forces a page + quote for every value.
 import { and, eq } from "drizzle-orm";
+import * as XLSX from "xlsx";
 import { db, withTransaction } from "@/lib/db";
 import { knowledgeFiles, productCards, type CardSource, type CardSpecs, type PageText } from "@/lib/db/schema";
 import { addUsage, structured, MOCK, logRun, describeAiError, type Usage } from "./client";
 import { ExtractedCards, type ExtractedCardT } from "./schemas";
-import { cleanText, msg } from "@/lib/i18n/errors";
+import { cleanText, msg, type Message } from "@/lib/i18n/errors";
 import { deadline, TURN_BUDGET_MS } from "@/lib/time-budget";
 import { internalWords, isInternalName } from "@/lib/knowledge/internal";
 import { inProgress, stageOf } from "@/lib/knowledge/progress";
 import { COL, firstValue, headerRow, headerText, internalColumns, isName, modelColumns, withoutBrackets } from "@/lib/knowledge/table-header";
 
 type KFile = typeof knowledgeFiles.$inferSelect;
-/** The cards of a file, and the names of what was left out of them as internal. Names only: a value goes nowhere. */
-type Extraction = { cards: ExtractedCardT[]; skipped: string[] };
+/** The cards of a file, internal column names left out of them, and product rows left out for having no model. */
+type Extraction = { cards: ExtractedCardT[]; skipped: string[]; noModel: number };
+
+export function skippedColumns(error: Message | null): string[] {
+  return error?.code === "cards.skipped" || error?.code === "cards.skippedAndNoModel" ? error.params.columns : [];
+}
+
+export function noModelCount(error: Message | null): number {
+  return error?.code === "cards.noModel" || error?.code === "cards.skippedAndNoModel" ? error.params.n : 0;
+}
 
 /** A file one extraction has taken for itself. `kept`: the internal columns someone asked to have in its cards. */
 export type Run = { file: KFile; kept: string[] };
@@ -28,7 +37,7 @@ export const takeFile = (orgId: string, fileId: string, how: "first" | "again" |
   if (!f || (how === "first" ? f.status !== "uploaded" : inProgress(stageOf(f)))) return null;
   let kept: string[] = [];
   if (typeof how === "object") {
-    if (f.error?.code !== "cards.skipped" || !f.error.params.columns.includes(how.column) || !isInternalName(how.column)) return null;
+    if (!skippedColumns(f.error).includes(how.column) || !isInternalName(how.column)) return null;
     const cards = await tx.select({ specs: productCards.specs }).from(productCards).where(eq(productCards.fileId, fileId));
     kept = unique([...cards.flatMap((c) => Object.keys(c.specs)).filter(isInternalName), how.column]);
   }
@@ -55,9 +64,9 @@ export async function extractCardsForFile({ file, kept }: Run, requestedAt = fil
   // these are read by their header row, or not at all: no model is asked
   const model = file.kind === "xlsx" || file.kind === "csv" || file.kind === "image" ? null : undefined;
   try {
-    let cards: ExtractedCardT[] = [], skipped: string[] = [];
+    let cards: ExtractedCardT[] = [], skipped: string[] = [], noModel = 0;
     let usage: Usage | null = null;
-    if (file.kind === "xlsx" || file.kind === "csv") ({ cards, skipped } = readTables(file.pages, kept));
+    if (file.kind === "xlsx" || file.kind === "csv") ({ cards, skipped, noModel } = readTables(file.pages, kept));
     else if (file.kind === "image") cards = [];
     else if (MOCK) ({ cards, skipped } = withoutInternal(mockCards(file.pages), kept));
     else {
@@ -65,8 +74,14 @@ export async function extractCardsForFile({ file, kept }: Run, requestedAt = fil
       cards = r.cards; usage = r.usage;
       skipped = r.skipped;
     }
+    const notice = cards.length
+      ? skipped.length && noModel ? msg("cards.skippedAndNoModel", { n: noModel, columns: skipped })
+      : skipped.length ? msg("cards.skipped", { columns: skipped })
+      : noModel ? msg("cards.noModel", { n: noModel })
+      : null
+      : null;
     await withTransaction(async (tx) => {
-      const done = await tx.update(knowledgeFiles).set({ status: "ready", error: skipped.length ? msg("cards.skipped", { columns: skipped }) : null, cardsExtracted: cards.length, updatedAt: new Date() }).where(stillMine).returning({ id: knowledgeFiles.id });
+      const done = await tx.update(knowledgeFiles).set({ status: "ready", error: notice, cardsExtracted: cards.length, updatedAt: new Date() }).where(stillMine).returning({ id: knowledgeFiles.id });
       if (!done.length) return;
       await tx.delete(productCards).where(eq(productCards.fileId, fileId));
       if (cards.length) await tx.insert(productCards).values(cards.map((c) => toRow(c, file)));
@@ -145,7 +160,7 @@ function withoutInternal(cards: ExtractedCardT[], kept: string[], named: string[
     };
     return { ...card, description, specs: specs.map((s) => hide(s)!), priceRange: hide(rest.priceRange), moq: hide(rest.moq), certs: hide(rest.certs), leadTime: hide(rest.leadTime), packing: hide(rest.packing) };
   });
-  return { cards: clean, skipped: unique(skipped).filter((name) => !kept.includes(name)) };
+  return { cards: clean, skipped: unique(skipped).filter((name) => !kept.includes(name)), noModel: 0 };
 }
 
 function chunkPages(pages: PageText[], maxChars: number): PageText[][] {
@@ -195,16 +210,28 @@ function toRow(c: ExtractedCardT, file: KFile): typeof productCards.$inferInsert
 }
 
 // ---------- deterministic table parser (xlsx / csv) ----------
-/** A sheet's cells by row, read back from the text sheetsToPrompt wrote ("A2=K-200 | C2=10"). Empty cells are "". */
-function tableRows(text: string): string[][] {
-  const rows = new Map<string, string[]>();
+/** A sheet's cells by row with 0-based Excel row index, read back from sheetsToPrompt ("A2=K-200 | C2=10"). */
+function indexedRows(text: string): { r: number; cells: string[] }[] {
+  const rows = new Map<number, string[]>();
   for (const [, letters, row, value] of text.matchAll(/(?:^|\n| \| )([A-Z]{1,3})(\d+)=([\s\S]*?)(?=\n[A-Z]{1,3}\d+=| \| [A-Z]{1,3}\d+=|\n\(内容过长，已截断\)|$)/g)) {
+    const r = Number(row) - 1;
     const column = [...letters].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0) - 1;
-    const cells = rows.get(row) ?? [];
+    const cells = rows.get(r) ?? [];
     cells[column] = value.replace(/\s+/g, " ").trim();
-    rows.set(row, cells);
+    rows.set(r, cells);
   }
-  return [...rows.values()].map((cells) => Array.from(cells, (c) => c ?? ""));
+  return [...rows.entries()].map(([r, cells]) => ({ r, cells: Array.from(cells, (c) => c ?? "") }));
+}
+const tableRows = (text: string): string[][] => indexedRows(text).map((x) => x.cells);
+
+const BRAND_COL = /(?:brand|品牌|商标)/i;
+const NOTE_CELL = /^(?:注|备注|说明|提示|温馨提示|notes?|remarks?)\s*[:：]?$/i;
+
+function parseMerges(merges?: string[]): XLSX.Range[] {
+  if (!merges?.length) return [];
+  return merges.flatMap((m) => {
+    try { return [XLSX.utils.decode_range(m)]; } catch { return []; }
+  });
 }
 
 const ITEM_NAMES = [/^item[\s_/-]*(?:names?(?![a-z])|品名|名称)/i, /^item[\s_-]*desc/i, /^items?$/i];
@@ -219,8 +246,12 @@ function nameColumn(header: string[], rows: string[][], model: number): number {
   return -1;
 }
 
-const TOTAL = /^(?:合计|总计|小计|共计|(?:sub|grand)?[\s-]*total)\s*(?:金额|数量|amount|qty|quantity|price)?\s*(?:[(（:：].*)?$/i;
-const isTotal = (cell: string) => TOTAL.test(headerText(cell));
+const TOTAL_ZH = /(?:小计|合计|总计|共计|汇总|总金额|总价)/;
+const TOTAL_EN = /(?:\b(?:sub|grand)[\s-]*total\b|^total(?:\s*(?:[:：(（].*|(?:amount|qty|quantity|price|usd|eur|rmb|cny|gbp|sum|cost|value)\b.*))?$)/i;
+const isTotal = (cell: string) => {
+  const t = headerText(cell);
+  return TOTAL_ZH.test(t) || TOTAL_EN.test(t);
+};
 
 const HAS_CURRENCY = /[a-z\p{Sc}元]|人民币|美金/iu;
 const PRICE_WORD = String.raw`(?:unit\s*)?price|单?价|报价|售价`;
@@ -254,42 +285,99 @@ export const cardsFromTables = (pages: PageText[]): ExtractedCardT[] => readTabl
 function readTables(pages: PageText[], kept: string[]): Extraction {
   const out: ExtractedCardT[] = [];
   const skipped: string[] = [];
+  let noModel = 0;
   const news = isNews();
   for (const p of pages) {
-    const rows = tableRows(p.text);
+    const indexed = indexedRows(p.text);
+    const rows = indexed.map((x) => x.cells);
     const hi = headerRow(rows);
     if (hi < 0) continue;
+    const headerExcelRow = indexed[hi].r;
+    const rowByExcel = new Map(indexed.map((x) => [x.r, x.cells]));
+    const sheetMerges = parseMerges(p.merges);
+    const mergedHit = (r: number, col: number): XLSX.Range | undefined => {
+      if (col < 0 || !sheetMerges.length) return undefined;
+      return sheetMerges.find((m) => m.s.c === col && m.e.c === col && m.s.r > headerExcelRow && m.s.r < r && r <= m.e.r);
+    };
+    const mergedValue = (r: number, col: number): string => {
+      const hit = mergedHit(r, col);
+      return hit ? (rowByExcel.get(hit.s.r)?.[col] ?? "") : "";
+    };
     const header = rows[hi];
-    const body = rows.slice(hi + 1);
-    const { model: iModel, code: iCode } = modelColumns(header, body);
+    const body = indexed.slice(hi + 1);
+    const bodyCells = body.map((x) => x.cells);
+    const { model: iModel, code: iCode } = modelColumns(header, bodyCells);
     const internal = internalColumns(rows, hi, (i) => i === iModel || i === iCode, iModel);
     const open = header.map((h, i) => (internal.has(i) ? "" : h));
+    const openCols = open.flatMap((h, i) => (h && i !== iModel ? [i] : []));
     const asked = [...internal].filter(([, name]) => kept.includes(name));
     const before = out.length;
     const idx = (re: RegExp) => open.findIndex((h, i) => i !== iModel && re.test(h));
-    const iName = nameColumn(open, body, iModel), iPrice = idx(COL.price), iMoq = idx(COL.moq), iLead = idx(COL.lead), iCerts = idx(COL.certs), iPack = idx(COL.packing), iCat = idx(COL.category);
+    const iName = nameColumn(open, bodyCells, iModel), iPrice = idx(COL.price), iMoq = idx(COL.moq), iLead = idx(COL.lead), iCerts = idx(COL.certs), iPack = idx(COL.packing), iCat = idx(COL.category);
     const known = new Set([iModel, iName, iPrice, iMoq, iLead, iCerts, iPack, iCat].filter((i) => i >= 0));
-    for (const row of body) {
-      const code = row[iCode] ?? "";
+    const findMergedModel = (r: number) => {
+      for (const col of [iModel, iCode]) {
+        const hit = mergedHit(r, col);
+        const anchor = hit ? rowByExcel.get(hit.s.r) : undefined;
+        const value = anchor?.[col] ?? "";
+        if (hit && anchor && value) return { value, anchor };
+      }
+      return null;
+    };
+    for (let bi = 0; bi < body.length; bi++) {
+      const { r, cells: row } = body[bi];
+      const ownModel = row[iModel];
+      const hasOwnCode = iCode >= 0 && Boolean(row[iCode]) && !isTotal(row[iName] ?? "") && row.filter(Boolean).length >= 2;
       // A row with its own model is a product whatever its other cells say: TOTAL is also a brand.
-      const model = row[iModel] || (row.filter(Boolean).length >= 2 && !isTotal(row[iName] ?? "") ? code : "");
-      if (!model || isTotal(model)) continue;
-      const src = { page: p.page, quote: row.filter((c, i) => c && open[i]).join(" | ").slice(0, 120) };
-      const specs = open.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !known.has(i) && row[i]).map(({ h, i }) => ({ key: h, value: row[i], source: src }));
-      for (const [i, name] of asked) if (row[i]) specs.push({ key: name, value: row[i], source: { page: p.page, quote: `${model} | ${row[i]}`.slice(0, 120) } });
+      let model = ownModel || (hasOwnCode ? row[iCode] : "");
+      if (!model) {
+        const ownOpenCols = openCols.filter((i) => Boolean(row[i]));
+        if (!ownOpenCols.length) continue;
+        if (bi === 0 && row.every((c) => !/\d/.test(c)) && sheetMerges.some((m) => m.s.r === headerExcelRow && m.e.r >= r)) continue;
+        if (row.some((c, i) => c && i !== iModel && !BRAND_COL.test(header[i] ?? "") && isTotal(c))) continue;
+        const firstOwn = row.find(Boolean) ?? "";
+        if (!(iPrice >= 0 && row[iPrice]) && NOTE_CELL.test(headerText(firstOwn))) continue;
+        if (ownOpenCols.length === 1 && sheetMerges.some((m) => m.s.r <= r && r <= m.e.r && m.e.c > m.s.c && m.s.c === ownOpenCols[0])) continue;
+
+        const inherited = findMergedModel(r);
+        const filledNonModel = openCols.filter((i) => Boolean(row[i] || mergedValue(r, i))).length;
+        const minFilled = Math.min(2, Math.max(header.length, row.length) - 1);
+        if (!inherited) {
+          if (filledNonModel >= minFilled) noModel++;
+          continue;
+        }
+        if (isTotal(inherited.value)) continue;
+        if (filledNonModel < minFilled) {
+          if (!(ownOpenCols.length === 1 && ownOpenCols[0] === iName && !/\d/.test(row[iName]))) noModel++;
+          continue;
+        }
+        // When a merged-model row lacks the anchor's price and carries a different unmerged name, it is ambiguous: leave it out and report it.
+        const missingPrice = iPrice >= 0 && Boolean(inherited.anchor[iPrice]) && !row[iPrice] && !mergedValue(r, iPrice);
+        const differentName = iName >= 0 && !mergedValue(r, iName) && row[iName] !== (inherited.anchor[iName] ?? "");
+        if (missingPrice && differentName) {
+          noModel++;
+          continue;
+        }
+        model = inherited.value;
+      }
+      if (isTotal(model)) continue;
+      const cell = (i: number) => (i >= 0 ? row[i] || mergedValue(r, i) : "");
+      const src = { page: p.page, quote: open.flatMap((h, i) => (h && cell(i) ? [cell(i)] : [])).join(" | ").slice(0, 120) };
+      const specs = open.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !known.has(i) && cell(i)).map(({ h, i }) => ({ key: h, value: cell(i), source: src }));
+      for (const [i, name] of asked) if (cell(i)) specs.push({ key: name, value: cell(i), source: { page: p.page, quote: `${model} | ${cell(i)}`.slice(0, 120) } });
       const card: ExtractedCardT = {
-        model, name: iName >= 0 && row[iName] ? row[iName] : model, category: iCat >= 0 ? row[iCat] || null : null, description: null, specs,
-        priceRange: iPrice >= 0 && row[iPrice] ? { value: priceText(row[iPrice], header[iPrice]), source: src } : null,
-        moq: iMoq >= 0 && row[iMoq] ? { value: row[iMoq], source: src } : null,
-        certs: iCerts >= 0 && row[iCerts] ? { value: row[iCerts].split(/[,，;/、]/).map((s) => s.trim()).filter(Boolean), source: src } : null,
-        leadTime: iLead >= 0 && row[iLead] ? { value: row[iLead], source: src } : null,
-        packing: iPack >= 0 && row[iPack] ? { value: row[iPack], source: src } : null,
+        model, name: cell(iName) || model, category: iCat >= 0 ? cell(iCat) || null : null, description: null, specs,
+        priceRange: iPrice >= 0 && cell(iPrice) ? { value: priceText(cell(iPrice), header[iPrice]), source: src } : null,
+        moq: iMoq >= 0 && cell(iMoq) ? { value: cell(iMoq), source: src } : null,
+        certs: iCerts >= 0 && cell(iCerts) ? { value: cell(iCerts).split(/[,，;/、]/).map((s) => s.trim()).filter(Boolean), source: src } : null,
+        leadTime: iLead >= 0 && cell(iLead) ? { value: cell(iLead), source: src } : null,
+        packing: iPack >= 0 && cell(iPack) ? { value: cell(iPack), source: src } : null,
       };
       if (news(card)) out.push(card);
     }
     if (out.length > before) skipped.push(...[...internal.values()].filter((name) => !kept.includes(name)));
   }
-  return { cards: out, skipped: unique(skipped) };
+  return { cards: out, skipped: unique(skipped), noModel };
 }
 
 /** Mock extractor for local runs without an API key: model-number-looking tokens + "key: value" lines nearby. */
