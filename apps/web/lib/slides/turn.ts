@@ -61,6 +61,78 @@ export function removeSlide(current: string, slideIndex: number): string {
   return front + existing.join(SEPARATOR) + "\n";
 }
 
+/** Moves slide `from` to `to`, keeping frontmatter and all other slides intact. */
+export function moveSlide(current: string, from: number, to: number): string {
+  const { body } = parseFrontmatter(current);
+  const front = current.slice(0, current.length - body.length);
+  const existing = reportSlides(current);
+  if (from < 0 || from >= existing.length || to < 0 || to >= existing.length || from === to) return current;
+  const [moved] = existing.splice(from, 1);
+  existing.splice(to, 0, moved);
+  return front + existing.join(SEPARATOR) + "\n";
+}
+
+/** Inserts `slideMarkdown` at `at` (defaults to the end of the deck), keeping frontmatter and all other slides intact. */
+export function insertSlide(current: string, slideMarkdown: string, at?: number): string {
+  const { body } = parseFrontmatter(current);
+  const front = current.slice(0, current.length - body.length);
+  const existing = reportSlides(current);
+  const fresh = slidesIn(slideMarkdown.trim());
+  if (!fresh.length) throw new UserError(msg("ai.noSlides"));
+  const pos = at === undefined ? existing.length : Math.max(0, Math.min(existing.length, at));
+  existing.splice(pos, 0, ...fresh);
+  return front + existing.join(SEPARATOR) + "\n";
+}
+
+/**
+ * Replaces only the specified 0-based slide indices in `current`, leaving frontmatter and every untouched slide
+ * byte-for-byte identical. Duplicate indices keep the last replacement.
+ */
+export function assembleReplacedSlides(current: string, replacements: { index: number; markdown: string }[]): string {
+  if (!replacements.length) throw new UserError(msg("ai.noSlides"));
+  const { body } = parseFrontmatter(current);
+  const front = current.slice(0, current.length - body.length);
+  const existing = reportSlides(current);
+  const byIndex = new Map<number, string>();
+  for (const r of replacements) {
+    if (r.index < 0 || r.index >= existing.length) throw new UserError(msg("slide.gone"));
+    byIndex.set(r.index, r.markdown);
+  }
+  // Apply from highest index down so a replacement containing "---" does not shift earlier indices.
+  for (const [idx, md] of [...byIndex.entries()].sort((a, b) => b[0] - a[0])) {
+    const fresh = slidesIn(md.trim());
+    if (!fresh.length) throw new UserError(msg("ai.noSlides"));
+    existing.splice(idx, 1, ...fresh);
+  }
+  return front + existing.join(SEPARATOR) + "\n";
+}
+
+/**
+ * When a deck gained slides (`after.length > before.length` and `before.length > 0`), returns the 0-based index in
+ * `after` of the newly added slide (via LCS), or null when no slide was added.
+ */
+export function addedSlideIndex(before: string[], after: string[]): number | null {
+  if (!before.length || after.length <= before.length) return null;
+  const m = before.length;
+  const n = after.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = before[i] === after[j] ? 1 + dp[i + 1][j + 1] : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const matched = new Set<number>();
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (before[i] === after[j]) { matched.add(j); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+    else j++;
+  }
+  for (let k = 0; k < n; k++) if (!matched.has(k)) return k;
+  return n - 1;
+}
+
 export const refs = (markdown: string, re: RegExp) => [...markdown.matchAll(re)].map((m) => m[1]);
 
 /**

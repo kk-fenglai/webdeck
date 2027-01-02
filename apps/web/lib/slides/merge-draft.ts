@@ -38,7 +38,7 @@ export function mergeDrafts(base: string, mine: string, theirs: string, prefer?:
 export type Edited = { merged: string } | { mine: string; slide: number | null; was: string };
 
 /** Where slide `at` of `was` is in `is`: nobody changed it and there is one like it, or it is the one slide between two that nobody changed. Null when that is not certain. */
-function slideNow(was: string[], is: string[], at: number): number | null {
+export function slideNow(was: string[], is: string[], at: number): number | null {
   if (onlyPlace([was[at]], was) >= 0) {
     const same = onlyPlace([was[at]], is);
     if (same >= 0) return same;

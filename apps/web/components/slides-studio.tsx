@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { flushSync } from "react-dom";
 import { useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Check, Play, Send, Trash2 } from "lucide-react";
+import { Check, Play, Send } from "lucide-react";
 import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import type { PreviewEdit, Unfit } from "@/components/deck-preview";
 import { useLang, useT } from "@/components/i18n";
@@ -40,9 +40,11 @@ import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
-import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, roomForSlide, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
 import { pastePlain } from "@/lib/slides/plain-text";
-import { removeSlide, reportSlides } from "@/lib/slides/turn";
+import type { SlideReplacement } from "@/lib/slides/attempts";
+import { slideNow } from "@/lib/slides/merge-draft";
+import { addedSlideIndex, insertSlide, moveSlide, removeSlide, reportSlides } from "@/lib/slides/turn";
 import { kindOf, type StepKind, type Way } from "@/lib/slides/undo-record";
 import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
@@ -70,7 +72,7 @@ type TurnPhase =
   | { kind: "slide"; index: number } | { kind: "reply" } | { kind: "saving" };
 
 /** A chat turn in flight: what has streamed so far. */
-export type Turn = { slideIndex: number | null; phase: TurnPhase; files: string[]; slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
+export type Turn = { slideIndex: number | null; phase: TurnPhase; files: string[]; slides: string[]; replacements: SlideReplacement[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
 
 /** A slide's first heading as plain text, for "just wrote" under the current step; value and chart references become "…". */
 const slideHeading = (md: string) => /^#{1,6}\s+(.+)$/m.exec(md)?.[1].replace(/\{\{[^}]*\}\}/g, "…").replace(/[*_`]/g, "").trim();
@@ -160,6 +162,8 @@ export function SlidesStudio(props: StudioProps) {
     loose: isLoose,
   });
   const { markdown } = draft;
+  const markdownRef = useRef(markdown);
+  markdownRef.current = markdown;
   const loose = isLoose(markdown);
   /** The server's data a number was edited over; until the page is read again, the link is behind by that edit. */
   const [editedOver, setEditedOver] = useState<DeckData | null>(null);
@@ -218,7 +222,7 @@ export function SlidesStudio(props: StudioProps) {
 
   // Text can be edited in place by whoever may edit and may select text in the preview; not while a turn streams.
   const editable = canEdit && canDownload;
-  const shownMarkdown = turn ? previewMarkdown(markdown, turn.slides, turn.slideIndex) : markdown;
+  const shownMarkdown = turn ? previewMarkdown(markdown, turn.slides, null, turn.replacements) : markdown;
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
     try {
@@ -258,8 +262,22 @@ export function SlidesStudio(props: StudioProps) {
   useEffect(() => {
     if (arrived.current === props.changedAt) return;
     arrived.current = props.changedAt;
+    const was = reportSlides(markdown);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft decides whether this answer is newer than what is known here
-    if (draft.arrived({ markdown: props.markdown, mark: props.mark, changedAt: props.changedAt })) setData(props.data);
+    if (draft.arrived({ markdown: props.markdown, mark: props.mark, changedAt: props.changedAt })) {
+      setData(props.data);
+      const is = reportSlides(props.markdown);
+      if (was.length && is.length && was.length !== is.length) {
+        const watching = selected !== null ? selected : panel === "text" ? 0 : null;
+        if (watching !== null && watching < was.length) {
+          const next = slideNow(was, is, watching);
+          if (next !== null && next !== watching) {
+            setSelected(next);
+            setTyped((cur) => (cur && cur.index === watching ? { ...cur, index: next } : cur));
+          }
+        }
+      }
+    }
   });
   // Going back shows the page as the router kept it, however old; the lock's answer says whether there is a newer one.
   useEffect(() => { void refreshLock(); }, [refreshLock]);
@@ -374,10 +392,6 @@ export function SlidesStudio(props: StudioProps) {
     e.preventDefault();
     putInBox(el, next);
   };
-  const addSlide = () => {
-    const el = textBox.current;
-    if (el) putInBox(el, roomForSlide(el.value, document.activeElement === el ? el.selectionStart : null));
-  };
   const writeByHand = (openTools: () => void) => {
     flushSync(() => { setPanel("text"); openTools(); });
     textBox.current?.focus();
@@ -390,10 +404,31 @@ export function SlidesStudio(props: StudioProps) {
     setTyped(null);
     draft.leftBox();
   };
-  const deleteSlide = () => {
-    if (slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: target + 1 }))) return;
-    draft.ownEdit(removeSlide(markdown, target), { kind: "whole" }, markdown);
-    setSelected(target > 0 ? target - 1 : 0);
+  const movePage = (from: number, to: number) => {
+    if (locked || from < 0 || from >= slides.length || to < 0 || to >= slides.length || from === to) return;
+    setTyped(null);
+    draft.ownEdit(moveSlide(markdown, from, to), { kind: "whole" }, markdown);
+    if (selected === from) setSelected(to);
+    else if (selected !== null) {
+      if (from < selected && to >= selected) setSelected(selected - 1);
+      else if (from > selected && to <= selected) setSelected(selected + 1);
+    }
+  };
+  const deletePage = (index: number) => {
+    if (locked || slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: index + 1 }))) return;
+    setTyped(null);
+    draft.ownEdit(removeSlide(markdown, index), { kind: "whole" }, markdown);
+    if (selected === index) setSelected(index > 0 ? index - 1 : 0);
+    else if (selected !== null && selected > index) setSelected(selected - 1);
+  };
+  const addPage = () => {
+    if (locked) return;
+    const template = lang === "en" ? "## New Slide\n\n" : "## 新页面\n\n";
+    setTyped(null);
+    const next = slides.length === 0 ? template : insertSlide(markdown, template);
+    draft.ownEdit(next, { kind: "whole" }, markdown);
+    setSelected(slides.length);
+    setVisit((v) => v + 1);
   };
   const editInPreview: PreviewEdit["onSource"] = (next, kind, before) => draft.ownEdit(next, { kind }, before);
 
@@ -429,7 +464,7 @@ export function SlidesStudio(props: StudioProps) {
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
     if (!retryOf) request.sending(message, attachments);
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
-    setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], values: [], charts: [], reply: "" });
+    setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], replacements: [], values: [], charts: [], reply: "" });
     setTurnError(null);
     const entry = turnStop.beginTurn({ message, attachments, before, preStart: true });
     const startedAt = Date.now();
@@ -499,7 +534,9 @@ export function SlidesStudio(props: StudioProps) {
             setTurn((x) => x && { ...x, phase });
           } else if (ev.event === "saving") setTurn((x) => x && { ...x, phase: { kind: "saving" } });
           else if (ev.event === "data") setTurn((x) => x && { ...x, values: [...x.values, ...payload.values], charts: [...x.charts, ...payload.charts] });
-          else if (ev.event === "slide") setTurn((x) => x && { ...x, slides: [...x.slides, payload.markdown] });
+          else if (ev.event === "slide") setTurn((x) => x && (typeof payload.replace === "number"
+            ? { ...x, replacements: [...x.replacements, { index: payload.replace, markdown: payload.markdown }] }
+            : { ...x, slides: [...x.slides, payload.markdown] }));
           else if (ev.event === "reply") { reply = payload.text; setTurn((x) => x && { ...x, reply }); }
           else if (ev.event === "stopped") {
             finished = true;
@@ -516,8 +553,13 @@ export function SlidesStudio(props: StudioProps) {
           } else if (ev.event === "done") {
             finished = true;
             turnStop.onTurnTerminal();
+            const added = addedSlideIndex(reportSlides(markdownRef.current), reportSlides(payload.markdown));
             draft.replaced(payload.markdown, payload.mark, "ai");
             setData(payload.data);
+            if (added !== null) {
+              setSelected(added);
+              setVisit((v) => v + 1);
+            }
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status
           }
@@ -737,12 +779,6 @@ export function SlidesStudio(props: StudioProps) {
     <div className="flex h-full flex-col">
       <div className="@container flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
         <span className="flex items-center gap-2 whitespace-nowrap text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}{undoButtons && <span className="lg:hidden">{undoButtons}</span>}</span>
-        {editable && heldBy === null && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || locked} title={slides.length < 2 ? t("至少保留一页") : undefined} aria-label={t("删除此页")}
-          className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-muted hover:bg-hover disabled:opacity-45">
-          <Trash2 size={14} />
-          {/* beside the undo buttons, a narrow phone has room for the icon only */}
-          <span className="hidden whitespace-nowrap @[270px]:inline lg:inline">{t("删除此页")}</span>
-        </button>}
       </div>
       {whyRefused && <div className="px-4 pb-2 lg:hidden"><WhyNot why={whyRefused} onClose={() => setRefusedWay(null)} /></div>}
       <textarea ref={textBox} value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, e.nativeEvent as InputEvent)} onKeyDown={keyInBox}
@@ -751,7 +787,7 @@ export function SlidesStudio(props: StudioProps) {
         readOnly={!editable || replacing || (locked && !typed)} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
-        <button type="button" disabled={!editable || locked} className="link text-text" onMouseDown={(e) => e.preventDefault()} onClick={addSlide}>--- {t("分页")}</button> · <span className="text-text"># {t("标题@mark")}</span> · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
+        <span className="text-text">---</span> {t("分页")} · <span className="text-text"># {t("标题@mark")}</span> · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
       </p>
     </div>
   );
@@ -759,18 +795,19 @@ export function SlidesStudio(props: StudioProps) {
   const heldSince = lock.startedAt ?? behind?.startedAt ?? null;
   const progress: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
     : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: heldSince, slowAt: heldSince === null ? Infinity : heldSince + SLOW_TURN_MS } : null;
-  function turnStep({ phase, slideIndex, slides, values, charts }: Turn): TurnStep {
+  function turnStep({ phase, slides, replacements, values, charts }: Turn): TurnStep {
     switch (phase.kind) {
       case "start": return { title: t("开始干活"), detail: t("收到，正在叫醒 AI") };
       case "reading": return { title: t("正在读材料"), detail: phase.files.length ? phase.files.join("、") : t("读你的要求和现有内容") };
       case "data": return { title: t("正在整理数字"), detail: t("从材料里取出要用的数字和图表") };
       case "slide": {
-        const last = slides.at(-1);
+        const doneCount = slides.length + replacements.length;
+        const last = replacements.at(-1)?.markdown ?? slides.at(-1);
         const heading = last && slideHeading(last);
         // the slide closed and the model has not started the next part yet
-        const finished = slides.length > phase.index - (slideIndex ?? 0);
+        const finished = doneCount > phase.index;
         return {
-          title: finished ? t("已写好 {n} 页", { n: slides.length }) : t(slideIndex === null ? "正在写第 {n} 页" : "正在改第 {n} 页", { n: phase.index + 1 }),
+          title: finished ? t("已写好 {n} 页", { n: doneCount }) : t(replacements.length ? "正在改第 {n} 页" : "正在写第 {n} 页", { n: phase.index + 1 }),
           detail: heading ? t("刚写完：{title}", { title: heading })
             : values.length || charts.length ? t("已取出 {n} 个数字、{m} 张图表", { n: values.length, m: charts.length }) : undefined,
         };
@@ -816,7 +853,7 @@ export function SlidesStudio(props: StudioProps) {
       onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
       <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} onStop={canStop ? () => void stopTurn() : undefined} stopping={stopping} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
-        selectedLabel={heldBy ?? (current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null)} onClearSelected={heldBy ? undefined : () => setSelected(null)}
+        selectedLabel={heldBy} onClearSelected={undefined}
         onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
   );
@@ -829,7 +866,12 @@ export function SlidesStudio(props: StudioProps) {
         title={deck.title}
         subtitle={[deck.customerName, deck.department, deck.period].filter(Boolean).join(" · ")}
         actions={actions}
-        pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
+        pages={{
+          titles: build.slideTitles,
+          current,
+          onSelect: setSelected,
+          actions: editable && heldBy === null ? { disabled: locked, onMove: movePage, onDelete: deletePage, onAdd: addPage } : undefined,
+        }}
         assets={assets}
         canvas={(openTools) =>
           <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} total={build.slides} onSelect={setSelected}
