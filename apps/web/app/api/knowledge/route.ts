@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { isUserActiveForShare } from "@/lib/account-status";
+import { db, withTransaction } from "@/lib/db";
 import { knowledgeFiles, type PageText } from "@/lib/db/schema";
 import { extractNewFile } from "@/lib/ai/extract";
 import { readUpload } from "@/lib/ai/vision";
@@ -47,7 +48,15 @@ export async function POST(req: NextRequest) {
     error = describeReadError(e, { stage: "read upload" });
     if (e instanceof NotBegun) { await dropUpload(key); return NextResponse.json({ error } satisfies Refused, { status: 503 }); }
   }
-  const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status: error ? "failed" : "uploaded", error, uploadedBy: user.id }).returning();
+  const row = await withTransaction(async (tx) => {
+    if (!(await isUserActiveForShare(tx, user.id))) return null;
+    const [inserted] = await tx.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status: error ? "failed" : "uploaded", error, uploadedBy: user.id }).returning();
+    return inserted;
+  });
+  if (!row) {
+    await dropUpload(key);
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
   if (!error) after(() => extractNewFile(m.org.id, row.id, requestedAt));
   return NextResponse.json({ fileId: row.id, current: (await currentMembership())?.org.id === m.org.id });
 }

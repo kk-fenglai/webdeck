@@ -3,6 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, exists, gt, inArray, lt, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { activeUser, isUserActiveForShare } from "@/lib/account-status";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { connections, connectionSecrets as secrets, members, orgs, users } from "@/lib/db/schema";
 import { logFailure } from "@/lib/errors";
@@ -31,15 +32,17 @@ async function issue(tx: Tx, connectionId: string, kind: Kind, more: { redirectU
   return secret;
 }
 
-/** Whether a connection still counts, in a query that joins its member and user: made under the password of today, for the address of today. */
-const counts = () => and(eq(connections.sessionVersion, sql`coalesce(${users.sessionVersion}, 0)`), eq(connections.resource, resource()));
+/** Whether a connection still counts, in a query that joins its member and user: made under the password of today, for the address of today, and not suspended. */
+const counts = () => and(eq(connections.sessionVersion, sql`coalesce(${users.sessionVersion}, 0)`), eq(connections.resource, resource()), activeUser);
 
-/** Lets an app in as this member, and returns the code it gets its tokens with. */
-export async function connect(m: Membership, sessionVersion: number | null, client: Client, asked: Asked): Promise<string> {
+/** Lets an app in as this member, and returns the code it gets its tokens with (or null if the account was suspended). */
+export async function connect(m: Membership, sessionVersion: number | null, client: Client, asked: Asked): Promise<string | null> {
   const code = await withTransaction(async (tx) => {
+    if (!(await isUserActiveForShare(tx, m.user.id))) return null;
     const [made] = await tx.insert(connections).values({ memberId: m.member.id, sessionVersion: sessionVersion ?? 0, clientId: client.id, app: client.app, resource: resource() }).returning();
     return issue(tx, made.id, "code", { redirectUri: client.redirectUri, challenge: asked.code_challenge });
   });
+  if (!code) return null;
   await sweep();
   return code;
 }

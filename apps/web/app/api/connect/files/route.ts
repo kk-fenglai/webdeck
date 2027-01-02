@@ -45,7 +45,10 @@ export async function POST(req: NextRequest) {
       await dropUpload(key);
       return refuse(503, e.said);
     }
-    if (e instanceof UploadRefused) return refuse(e.status, e.said ?? msg("upload.missing"));
+    if (e instanceof UploadRefused) {
+      if (e.status === 401) await dropUpload(key);
+      return refuse(e.status, e.said ?? msg("upload.missing"));
+    }
     logFailure("connector upload", e);
     return refuse(500, msg("upload.unsure"));
   }

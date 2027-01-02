@@ -6,7 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { MAX_SOURCES } from "@/lib/connector/limits";
 import { keyedHash } from "@/lib/crypto";
-import { db } from "@/lib/db";
+import { db, type Db, type Tx } from "@/lib/db";
 import { knowledgeFiles } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
 import { memberOfConnection } from "./connections";
@@ -62,15 +62,15 @@ export const filesOf = (m: Membership, batchId: string) =>
     .from(knowledgeFiles).where(and(inArray(knowledgeFiles.id, places(batchId)), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.uploadedBy, m.user.id)))
     .orderBy(asc(knowledgeFiles.createdAt), asc(knowledgeFiles.id));
 
-export async function freePlaces(batchId: string): Promise<string[]> {
-  const taken = await db.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(inArray(knowledgeFiles.id, places(batchId)));
+export async function freePlaces(batchId: string, on: Db | Tx = db): Promise<string[]> {
+  const taken = await on.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(inArray(knowledgeFiles.id, places(batchId)));
   return places(batchId).filter((id) => !taken.some((t) => t.id === id));
 }
 
 /** Saves a file in the first free place of its batch. Undefined when there is none. */
-export async function saveInBatch(batchId: string, file: typeof knowledgeFiles.$inferInsert): Promise<typeof knowledgeFiles.$inferSelect | undefined> {
-  for (const id of await freePlaces(batchId)) {
-    const [row] = await db.insert(knowledgeFiles).values({ ...file, id }).onConflictDoNothing({ target: knowledgeFiles.id }).returning();
+export async function saveInBatch(batchId: string, file: typeof knowledgeFiles.$inferInsert, on: Db | Tx = db): Promise<typeof knowledgeFiles.$inferSelect | undefined> {
+  for (const id of await freePlaces(batchId, on)) {
+    const [row] = await on.insert(knowledgeFiles).values({ ...file, id }).onConflictDoNothing({ target: knowledgeFiles.id }).returning();
     if (row) return row; // else another file took this place meanwhile
   }
 }

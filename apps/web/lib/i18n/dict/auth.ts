@@ -28,6 +28,7 @@ export const AUTH: Record<string, string> = {
   用邮箱继续: "Continue with Email",
   发送邮件登录链接: "Send login link by email",
   "登录链接无效或已过期，请重新发送。": "The sign-in link is invalid or expired. Please request a new one.",
+  "这个账号已被停用。如有疑问请联系 Allpage 支持。": "This account has been suspended. Please contact Allpage support if you believe this is a mistake.",
   "登录邮件没有发出去。可以再试一次；如果设过密码，也可以改用密码登录。": "The sign-in email was not sent. You can try again, or sign in with a password if you have set one.",
   "不确定登录邮件有没有发出去。请先看看邮箱，也看看垃圾邮件；没有收到再重试。": "We can't tell whether the sign-in email was sent. Check your inbox and spam folder first, and try again only if it isn't there.",
   "登录邮件没有发出去。请检查邮箱地址是否正确。": "The sign-in email was not sent. Please check that the address is correct.",

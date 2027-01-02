@@ -4,15 +4,15 @@ import { Stat, Tabs } from "@/components/ui";
 import { getI18n, getTimeZone } from "@/lib/i18n/server";
 import { dollars } from "@/lib/receipt";
 import { currentSiteAdminUser, hasSiteAdmin2FA } from "@/lib/site-admin";
-import { getSiteAdminAiCost, getSiteAdminBilling, getSiteAdminOverview, searchSiteAdminUsers } from "@/lib/site-admin-data";
+import { getSiteAdminAiCost, getSiteAdminBilling, getSiteAdminLogs, getSiteAdminOverview, searchSiteAdminUsers } from "@/lib/site-admin-data";
 import { OtpGate } from "./otp-gate";
 
 export const dynamic = "force-dynamic";
 
-type TabKey = "overview" | "users" | "billing" | "ai-cost";
+type TabKey = "overview" | "users" | "billing" | "ai-cost" | "logs";
 
 function parseTab(raw: string | string[] | undefined): TabKey {
-  if (raw === "users" || raw === "billing" || raw === "ai-cost") return raw;
+  if (raw === "users" || raw === "billing" || raw === "ai-cost" || raw === "logs") return raw;
   return "overview";
 }
 
@@ -37,6 +37,7 @@ export default async function SiteAdminPage({
     { key: "users", label: t("用户@siteadmin") },
     { key: "billing", label: t("收款") },
     { key: "ai-cost", label: t("AI 成本") },
+    { key: "logs", label: t("操作记录") },
   ];
 
   return (
@@ -47,6 +48,7 @@ export default async function SiteAdminPage({
       {tab === "users" && <UsersSection q={q} t={t} fmtDate={fmtDate} />}
       {tab === "billing" && <BillingSection t={t} fmtDate={fmtDate} />}
       {tab === "ai-cost" && <AiCostSection timeZone={timeZone} t={t} />}
+      {tab === "logs" && <LogsSection t={t} fmtDate={fmtDate} />}
     </div>
   );
 }
@@ -103,6 +105,7 @@ async function UsersSection({
             <thead>
               <tr className="border-b border-line text-[13px] text-muted">
                 <th className="py-2 pr-4 font-normal">{t("邮箱")}</th>
+                <th className="py-2 pr-4 font-normal">{t("状态")}</th>
                 <th className="py-2 pr-4 font-normal">{t("套餐")}</th>
                 <th className="py-2 pr-4 text-right font-normal">{t("余额")}</th>
                 <th className="py-2 pr-4 text-right font-normal">{t("项目数")}</th>
@@ -117,6 +120,9 @@ async function UsersSection({
                       {u.email ?? u.id}
                     </Link>
                     {u.name && <div className="text-[12px] text-muted">{u.name}</div>}
+                  </td>
+                  <td className="whitespace-nowrap py-3 pr-4">
+                    <span className="pill">{u.suspendedAt ? t("已停用") : t("正常")}</span>
                   </td>
                   <td className="whitespace-nowrap py-3 pr-4">
                     <span className="pill">{u.plan === "paid" ? t("付费") : t("免费")}</span>
@@ -351,6 +357,51 @@ async function AiCostSection({ timeZone, t }: { timeZone: string; t: (s: string)
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+async function LogsSection({
+  t,
+  fmtDate,
+}: {
+  t: (s: string) => string;
+  fmtDate: (d: Date | string | null | undefined, withTime?: boolean) => string;
+}) {
+  const rows = await getSiteAdminLogs({ limit: 100 });
+  if (rows.length === 0) {
+    return <p className="text-[14px] text-muted">{t("暂无数据")}</p>;
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-[14px]">
+        <thead>
+          <tr className="border-b border-line text-[13px] text-muted">
+            <th className="py-2 pr-4 font-normal">{t("时间")}</th>
+            <th className="py-2 pr-4 font-normal">{t("操作")}</th>
+            <th className="py-2 pr-4 font-normal">{t("目标用户")}</th>
+            <th className="py-2 pr-4 font-normal">{t("原因")}</th>
+            <th className="py-2 font-normal">{t("操作人")}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {rows.map((row) => (
+            <tr key={row.id} className="align-top">
+              <td className="whitespace-nowrap py-3 pr-4 text-muted">{fmtDate(row.createdAt)}</td>
+              <td className="whitespace-nowrap py-3 pr-4">
+                <span className="pill">{row.action === "suspend" ? t("停用账号") : t("恢复账号")}</span>
+              </td>
+              <td className="py-3 pr-4">
+                <Link href={`/site-admin/users/${row.targetUserId}`} className="link wrap-anywhere">
+                  {row.targetEmail ?? row.targetUserId}
+                </Link>
+              </td>
+              <td className="py-3 pr-4 wrap-anywhere">{row.reason}</td>
+              <td className="py-3 text-muted wrap-anywhere">{row.actorEmail}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

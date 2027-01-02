@@ -41,8 +41,15 @@ export const users = pgTable("users", {
   pendingEmail: text("pending_email"),
   pendingEmailHash: text("pending_email_hash").unique(),
   pendingEmailExpires: timestamp("pending_email_expires", { mode: "date" }),
+  /** when a site admin suspended this account; null when active */
+  suspendedAt: timestamp("suspended_at", { mode: "date" }),
+  suspendedReason: text("suspended_reason"),
+  suspendedBy: text("suspended_by"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
-}, (t) => [check("users_plan", sql`${t.plan} in ('free', 'paid')`)]);
+}, (t) => [
+  check("users_plan", sql`${t.plan} in ('free', 'paid')`),
+  index("users_suspended_at").on(t.suspendedAt).where(sql`${t.suspendedAt} is not null`),
+]);
 
 export const accounts = pgTable("accounts", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -152,6 +159,25 @@ export const ledger = pgTable("ledger", {
   index("ledger_balance").on(t.balanceId, t.id),
   check("ledger_sign", sql`case ${t.kind} when 'topup' then ${t.micros} > 0 when 'refund' then ${t.micros} > 0 when 'charge' then ${t.micros} < 0 when 'adjustment' then ${t.micros} <> 0 else false end`),
   check("ledger_named", sql`${t.key} <> '' and ${t.reason} <> '' and (${t.kind} = 'adjustment' or coalesce(${t.ref}, '') <> '')`),
+]);
+
+export type SiteAdminAction = "suspend" | "restore";
+
+/** Immutable audit log of site-admin account actions. Triggers refuse UPDATE, DELETE, and TRUNCATE. */
+export const siteAdminLogs = pgTable("site_admin_logs", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  actorUserId: text("actor_user_id").notNull(),
+  actorEmail: text("actor_email").notNull(),
+  action: text("action").$type<SiteAdminAction>().notNull(),
+  targetUserId: text("target_user_id").notNull(),
+  targetEmail: text("target_email"),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [
+  index("site_admin_logs_created").on(t.createdAt, t.id),
+  index("site_admin_logs_target").on(t.targetUserId, t.id),
+  check("site_admin_logs_action", sql`${t.action} in ('suspend', 'restore')`),
+  check("site_admin_logs_reason", sql`btrim(${t.reason}) <> ''`),
 ]);
 
 export type ChannelConfig = { webhook?: string; email?: string };

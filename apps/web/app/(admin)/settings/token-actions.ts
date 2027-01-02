@@ -22,8 +22,8 @@ export async function createApiToken(space: string, name: string): Promise<{ ok:
   const { token, hash, prefix } = newToken();
   const made = await withTransaction(async (tx) => {
     // whatever ends this sign-in meanwhile also revokes the account's tokens, and must not miss this one
-    const [u] = await tx.select({ sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, m.user.id)).for("update");
-    if (u?.sessionVersion !== user.sessionVersion) return false;
+    const [u] = await tx.select({ sessionVersion: users.sessionVersion, suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, m.user.id)).for("update");
+    if (!u || u.suspendedAt !== null || u.sessionVersion !== user.sessionVersion) return false;
     await tx.insert(apiTokens).values({ userId: m.user.id, orgId: m.org.id, name: label, hash, prefix });
     return true;
   });

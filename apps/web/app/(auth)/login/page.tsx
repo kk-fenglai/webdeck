@@ -40,6 +40,7 @@ const NOT_LET_IN: Record<Exclude<Refused, "taken" | "already">, string> = {
   "no-email": "{who} 没有把你的邮箱告诉我们，所以不能用它建账号。请点「注册新账号」，用邮箱注册。",
   "other-way": "这个邮箱已经有 Allpage 账号，但这个 {who} 账号还不能打开它。请输入密码，点你以前用的那个按钮，或者点「发送邮件登录链接」。登录后可以到「个人账号」绑定 {who}。",
   ended: "{who} 没有绑定：这台设备的登录已经失效。请重新登录，再到「个人账号」绑定。",
+  suspended: "这个账号已被停用。如有疑问请联系 Allpage 支持。",
 };
 
 /** Why someone who said that they already have an account is here (app/onboarding/actions). */
@@ -65,7 +66,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (view === "reset" && !reset) redirect(loginUrl(next, { mode: "forgot", error: "1" }));
   const tokens = reset && !reset.revokesAnyway ? tokenList(await liveTokens(reset.id), t, fmtDate) : [];
   // Auth.js sends a failed email link back here; the forms answer their own errors.
-  const linkError = !sp.error ? null : t(view === "forgot" ? "重设链接无效、已过期或已经用过。请重新发送。" : "登录链接无效或已过期，请重新发送。");
+  const linkError = !sp.error ? null
+    : sp.error === "suspended" ? t("这个账号已被停用。如有疑问请联系 Allpage 支持。")
+    : t(view === "forgot" ? "重设链接无效、已过期或已经用过。请重新发送。" : "登录链接无效或已过期，请重新发送。");
   // the password was changed, and this device could not be signed in again
   const changed = sp.pw === "changed" ? t("密码已经改好，但这台设备没能重新登录。请用新密码登录。") : null;
   const by = ALL.find((p) => p === sp.by), why = Object.entries(NOT_LET_IN).find(([k]) => k === sp.oauth)?.[1];

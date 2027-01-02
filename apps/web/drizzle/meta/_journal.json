@@ -183,6 +183,13 @@
       "when": 1798830553141,
       "tag": "0025_deck_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798842366247,
+      "tag": "0026_site_admin_suspend",
+      "breakpoints": true
     }
   ]
 }

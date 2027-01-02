@@ -4,6 +4,7 @@ import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
 import { alertAccount } from "@/lib/account-alerts";
 import { addDeck, countUse } from "@/lib/account-limits";
+import { isUserActiveForShare, isUserSuspended } from "@/lib/account-status";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
@@ -18,8 +19,9 @@ import { inTurn, NotBegun, type Begin, type Line } from "@/lib/extract/turn";
 import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
 import { pageLang, provisionalTitle } from "@/lib/first-turn";
-import { acquireLock, LOCK_TTL_MS, releaseLock } from "@/lib/pages/lock";
+import { nextLockUntil, releaseLock, takeLock } from "@/lib/pages/lock";
 import { runPageTurn } from "@/lib/pages/run-page-turn";
+import { watchTurnStop } from "@/lib/pages/turn-stop";
 import { runTurn } from "@/lib/slides/run-turn";
 import { markRunning } from "@/lib/slides/running";
 import { chooseInternal } from "@/lib/slides/internal-choice";
@@ -27,6 +29,7 @@ import { internalNames } from "@/lib/slides/withheld";
 import { pageAttachments, readOf } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
+import { dropUpload } from "@/lib/uploads";
 import { newKey } from "@/lib/upload-ticket";
 import { freePlaces, saveInBatch, type Batch } from "@/lib/connect/files";
 import { ConnectorError } from "./content";
@@ -66,13 +69,26 @@ type Bytes = { name: string; mime: string | null; data: Uint8Array };
 /** Records a read file as a source; `key` is where it is already stored, else it is stored now. */
 async function keepFile(m: Caller, f: Bytes & { sourceUrl?: string; key?: string }, read: Read) {
   const key = f.key ?? newKey(m.org.id, f.name);
-  if (!f.key) await putObject(key, f.data, f.mime ?? undefined);
+  const storedHere = !f.key;
+  if (storedHere) await putObject(key, f.data, f.mime ?? undefined);
   const file: typeof knowledgeFiles.$inferInsert = {
     orgId: m.org.id, name: f.name, kind: read.kind, mime: f.mime, size: f.data.byteLength, storageKey: key, sourceUrl: f.sourceUrl ?? null,
     pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id, // kind-audit:ok
   };
-  const row = m.batch ? await saveInBatch(m.batch.id, file) : (await db.insert(knowledgeFiles).values(file).returning())[0];
-  if (!row) throw batchFull();
+  let row: typeof knowledgeFiles.$inferSelect | undefined;
+  try {
+    row = await withTransaction(async (tx) => {
+      if (!(await isUserActiveForShare(tx, m.user.id))) throw new UploadRefused(401, "Account suspended.");
+      return m.batch ? await saveInBatch(m.batch.id, file, tx) : (await tx.insert(knowledgeFiles).values(file).returning())[0];
+    });
+  } catch (e) {
+    if (storedHere) await dropUpload(key);
+    throw e;
+  }
+  if (!row) {
+    if (storedHere) await dropUpload(key);
+    throw batchFull();
+  }
   return row;
 }
 
@@ -176,12 +192,14 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
 
   const rows = await uploadsOf(m, fileIds);
 
-  const { deck, request } = await withTransaction(async (tx) => {
+  const { deck, request, lockToken } = await withTransaction(async (tx) => {
+    if (!(await isUserActiveForShare(tx, m.user.id))) throw new ConnectorError("This account has been suspended.");
+    const lockToken = nextLockUntil();
     // taken as the page is created, so no read_page, on any server, finds it unanswered and unheld
     const deck = await addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind, departmentId: null, period: null, title: title || provisionalTitle(instruction),
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
-      lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
+      lockedBy: m.user.id, lockedUntil: lockToken,
     }, { auto: !title }).catch(refusal);
     await countUse(tx, m.user.id, "generation").catch(refusal);
     // each link locks its file, so they go in the order dropUnused locks them in
@@ -190,7 +208,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
     const [message] = await tx.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: instruction, attachments: fileIds, slideIndex: null }).returning();
     const request: Request = { messageId: message.id, instruction, text, urls, fileIds, read: input.mode !== "present", includeInternal };
     await started(tx, m, deck, request, 1);
-    return { deck, request };
+    return { deck, request, lockToken };
   }).catch(async (e) => {
     // a file was deleted since they were looked up: looking again says which
     if (pointsNowhere(e, "deck_sources_file_id_knowledge_files_id_fk")) await uploadsOf(m, fileIds);
@@ -202,7 +220,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
     return columns.length ? [{ file_id: f.id, name: f.name, columns }] : [];
   });
   const startedAt = Date.now();
-  later(() => writeAndAlert(m, deck, request, startedAt));
+  later(() => writeAndAlert(m, deck, request, startedAt, lockToken));
   return { id: deck.id, kind: deck.kind, status: "generating" as const, studio_url: studioUrl(deck), ...(leftOut.length ? { left_out: leftOut, left_out_note: INTERNAL_NOTE } : {}), next: POLL };
 }
 
@@ -215,17 +233,18 @@ export async function resumeGeneration(m: Membership, deck: Deck, later: Later):
     .where(and(eq(generations.deckId, deck.id), sql`${generations.input}->>'stage' = ${GENERATION_START}`)).orderBy(desc(generations.createdAt));
   const [latest] = await startRows();
   if (!latest || !isRequest(latest.input) || !resumable({ startedAt: latest.createdAt, now: new Date(), saved: saved(deck) })) return false;
-  if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) return true;
+  const lockToken = await takeLock(deck.id, m.user.id, { renew: false });
+  if (!lockToken) return !(await isUserSuspended(m.user.id));
   // read again under the lock: another resume, a studio save or an update_page may have come in between
   const [[fresh], runs] = await Promise.all([db.select().from(decks).where(eq(decks.id, deck.id)).limit(1), startRows()]);
   if (!fresh || saved(fresh) || runs.length >= MAX_ATTEMPTS) {
-    await releaseLock(deck.id, m.user.id);
+    await releaseLock(deck.id, m.user.id, lockToken);
     return false;
   }
   const { messageId, instruction, text, urls, fileIds, read, includeInternal } = latest.input;
   const request = { messageId, instruction, text, urls, fileIds, read, includeInternal: includeInternal === true };
   await started(db, m, deck, request, 2);
-  later(() => writeAndAlert(m, fresh, request, Date.now()));
+  later(() => writeAndAlert(m, fresh, request, Date.now(), lockToken));
   return true;
 }
 
@@ -273,8 +292,8 @@ async function gather(m: Membership, deck: Deck, r: Request) {
   });
 }
 
-async function writeAndAlert(m: Membership, deck: Deck, r: Request, startedAt: number) {
-  await write(m, deck, r, startedAt);
+async function writeAndAlert(m: Membership, deck: Deck, r: Request, startedAt: number, lockToken: Date) {
+  await write(m, deck, r, startedAt, lockToken);
   await alertAccount(m.user.id);
 }
 
@@ -282,13 +301,16 @@ async function writeAndAlert(m: Membership, deck: Deck, r: Request, startedAt: n
  * Gathers the material and runs the page's first turn, then lets go of the page. Whatever goes wrong is logged
  * against the page, which is where read_page finds the reason.
  */
-async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
+async function write(m: Membership, deck: Deck, r: Request, startedAt: number, lockToken: Date) {
   const who = { orgId: m.org.id, userId: m.user.id };
   const release = markRunning(deck.id);
+  const watch = watchTurnStop({ deckId: deck.id, userId: m.user.id, token: lockToken });
   // a page turn releases the lock itself; releasing it again after that could drop a studio turn that took it since
   let lockHandedOver = false;
   try {
+    if (watch.signal.aborted) return;
     await gather(m, deck, r);
+    if (watch.signal.aborted) return;
     const sources = await loadSources(deck.id);
     // the message lists what was read and sent with it, as a studio message does
     const failed = new Set((await db.select({ id: knowledgeFiles.id }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
@@ -298,11 +320,12 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     if (gave && !sources.some((s) => s.pages.length || s.sheets?.length)) throw new UserError(msg("turn.material"));
     const [user] = await db.select({ lang: users.lang }).from(users).where(eq(users.id, m.user.id)).limit(1);
     const uiLang = parseLang(user?.lang);
+    if (watch.signal.aborted) return;
     if (deck.kind === "page") {
       lockHandedOver = true;
       const given = sources.filter((s) => !failed.has(s.id));
       const turn = await runPageTurn({
-        deck, userId: m.user.id, message: r.instruction, turnId: r.messageId, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
+        deck, userId: m.user.id, message: r.instruction, turnId: r.messageId, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: watch.signal, onEvent: () => {}, lockHeld: true, lockToken,
         // the request's time limit counts from its start, and gathering the material spent part of it
         budgetMs: timeLeft(TURN_BUDGET_MS, startedAt),
         read: readOf(given),
@@ -312,16 +335,17 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     } else {
       const turn = await runTurn({
         deck, org: m.org, userId: m.user.id, message: r.instruction, turnId: r.messageId, slideIndex: null, uiLang, slides: [], page: r.read,
-        stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false, signal: deadline(TURN_BUDGET_MS, startedAt),
+        stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false, lockToken, signal: AbortSignal.any([watch.signal, deadline(TURN_BUDGET_MS, startedAt)]),
       });
       // it keeps the reason of any other failure itself
-      if (turn.status === "aborted") throw new UserError(msg("timeout"));
+      if (turn.status === "aborted" && !watch.signal.aborted) throw new UserError(msg("timeout"));
     }
   } catch (e) {
     const error = describeFailure(e, msg("turn.internal"), { stage: "connector", deck: deck.id });
     await logRun({ ...who, deckId: deck.id, kind: logKind(deck.kind), input: { slide: null, instruction: r.instruction, stage: "connector" }, durationMs: 0, status: "failed", error });
   } finally {
+    watch.dispose();
     release();
-    if (!lockHandedOver) await releaseLock(deck.id, m.user.id).catch((e) => logFailure("release page lock", e, { deck: deck.id }));
+    if (!lockHandedOver) await releaseLock(deck.id, m.user.id, lockToken).catch((e) => logFailure("release page lock", e, { deck: deck.id }));
   }
 }

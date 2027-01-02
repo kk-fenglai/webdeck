@@ -1,6 +1,7 @@
 // Knowledge file → product cards. Spreadsheets are parsed deterministically; prose (PDF / PPTX / DOCX / URL) goes through the model
 // with a schema that forces a page + quote for every value.
 import { and, eq } from "drizzle-orm";
+import { isUserActiveForShare } from "@/lib/account-status";
 import { db, withTransaction } from "@/lib/db";
 import { knowledgeFiles, productCards, type CardSource, type CardSpecs, type PageText } from "@/lib/db/schema";
 import { addUsage, structured, MOCK, logRun, describeAiError, type Usage } from "./client";
@@ -26,6 +27,7 @@ export type Run = { file: KFile; kept: string[] };
 export const takeFile = (orgId: string, fileId: string, how: "first" | "again" | { column: string }): Promise<Run | null> => withTransaction(async (tx) => {
   const [f] = await tx.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.orgId, orgId), eq(knowledgeFiles.purpose, "knowledge"))).for("update");
   if (!f || (how === "first" ? f.status !== "uploaded" : inProgress(stageOf(f)))) return null;
+  if (how === "first" && f.uploadedBy && !(await isUserActiveForShare(tx, f.uploadedBy))) return null;
   let kept: string[] = [];
   if (typeof how === "object") {
     if (f.error?.code !== "cards.skipped" || !f.error.params.columns.includes(how.column) || !isInternalName(how.column)) return null;

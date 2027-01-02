@@ -12,6 +12,7 @@ import { mailHtml, mailLink } from "@/lib/markup";
 import type { OwnUrl } from "@/lib/urls";
 import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
+import { isSuspended } from "@/lib/account-status";
 import { needsNewPassword } from "@/lib/first-link";
 import { arrive, TRIP_COOKIE, TRIP_SECONDS, tripFor } from "@/lib/oauth/callback";
 import { authJsProviders, providerOf, PROVIDERS, round, type Link, type Provider } from "@/lib/oauth/providers";
@@ -30,6 +31,11 @@ printWithoutContent(AuthError, "AuthError");
 export class MustWait extends CredentialsSignin {
   code = "too-many-tries";
   constructor(public minutes: number) { super(); }
+}
+
+/** Suspended account after proving its password. Auth.js passes it on to whoever called signIn. */
+export class AccountSuspended extends CredentialsSignin {
+  code = "account-suspended";
 }
 
 const adapter = DrizzleAdapter(db, { usersTable: users, accountsTable: accounts, sessionsTable: sessions, verificationTokensTable: verificationTokens });
@@ -54,7 +60,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
         const tried = await tryPassword(accountDoor(email, u?.sessionVersion, request.headers), async () => !!u && verifyUserPassword(password, u.passwordHash));
         if (typeof tried === "object") throw new MustWait(tried.wait);
-        return tried === "wrong" ? null : { id: u.id, email: u.email, name: u.name, sessionVersion: u.sessionVersion };
+        if (tried === "wrong") return null;
+        if (isSuspended(u)) throw new AccountSuspended();
+        return { id: u.id, email: u.email, name: u.name, sessionVersion: u.sessionVersion };
       },
     }),
     Resend({
@@ -83,9 +91,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-    signIn({ account, profile }) {
+    async signIn({ account, profile, user, email: mailStep }) {
       const by = providerOf(account?.provider);
-      return by ? arrive(by, profile) : true;
+      if (by) return arrive(by, profile);
+      if (account?.provider === "resend" && !mailStep?.verificationRequest) {
+        const addr = user?.email?.trim().toLowerCase();
+        if (addr) {
+          const [u] = await db.select({ suspendedAt: users.suspendedAt }).from(users).where(eq(users.email, addr)).limit(1);
+          if (isSuspended(u)) return "/login?error=suspended";
+        }
+      }
+      return true;
     },
     // `user` is there only when someone signs in. Anyone holding a cookie can have it renewed, so a renewal keeps the version it came with.
     jwt({ token, user }) {

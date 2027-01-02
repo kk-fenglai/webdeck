@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { and, eq, ne } from "drizzle-orm";
+import { activeUser } from "@/lib/account-status";
 import { signOut, signsIn, toProvider } from "@/lib/auth";
 import { replacePassword, unbind } from "@/lib/account-password";
 import { db, withTransaction } from "@/lib/db";
@@ -72,8 +73,8 @@ async function currentPassword(m: Membership, typed: string): Promise<{ hash: st
   return tried === "right" ? { hash, version: u.sessionVersion ?? 0 } : { refused: tried === "wrong" ? "wrong" : "wait" };
 }
 
-/** The account, if its password is still the one that was just checked: another device or a sign-in link may have ended it meanwhile. */
-const sameSince = (userId: string, checked: { hash: string }) => and(eq(users.id, userId), eq(users.passwordHash, checked.hash));
+/** The account, if its password is still the one that was just checked and it is not suspended: another device, a sign-in link, or a suspension may have ended it meanwhile. */
+const sameSince = (userId: string, checked: { hash: string }) => and(eq(users.id, userId), eq(users.passwordHash, checked.hash), activeUser);
 
 /** Signs every other device out: their sign-ins were made at an earlier version. With `revoke` ticked it also revokes the account's access tokens, in every space. */
 export async function setPassword(formData: FormData) {

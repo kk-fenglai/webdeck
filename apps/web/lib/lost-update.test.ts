@@ -490,6 +490,8 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/api/site-admin/logout/route.ts": { POST: { safe: "clears the caller's own site-admin 2FA cookie" } },
   "app/api/site-admin/otp/send/route.ts": { POST: { safe: "replaces the caller's own pending site-admin OTP hash under send rate limits" } },
   "app/api/site-admin/otp/verify/route.ts": { POST: { safe: "consumes the caller's own pending site-admin OTP once and issues a 2FA cookie" } },
+  "app/api/site-admin/users/[id]/suspend/route.ts": { POST: { safe: "locks the target user row FOR UPDATE in one transaction, refuses already_suspended with 409, and atomically writes site_admin_logs" } },
+  "app/api/site-admin/users/[id]/restore/route.ts": { POST: { safe: "locks the target user row FOR UPDATE in one transaction, refuses already_active with 409, and atomically writes site_admin_logs" } },
 };
 /** Actions written inside a page: how many, all of which only call the ones above. */
 const INLINE: Record<string, number> = { "app/(admin)/settings/departments/page.tsx": 4, "app/(admin)/layout.tsx": 1 };

@@ -147,9 +147,10 @@ test("cards of a file the AI does not finish: failed with the reason, the earlie
 
 /** Time goes by just before the file is there, as when it takes long to read. The clock is behind until then, because `new Date()` cannot be set ahead with it. */
 const slowToRead = (ms: number) => {
-  const insert = db.insert.bind(db);
+  const pgProto = Object.getPrototypeOf(Object.getPrototypeOf(db)) as { insert: (table: never) => unknown };
+  const origInsert = pgProto.insert;
   ahead = -ms;
-  mock.method(db, "insert", ((table: never) => { if (table === (knowledgeFiles as never)) ahead = 0; return insert(table); }) as never);
+  mock.method(pgProto, "insert", function (this: unknown, table: never) { if (table === (knowledgeFiles as never)) ahead = 0; return origInsert.call(this, table); } as never);
 };
 
 test("the limit counts from the start of the request that brought the file, not from when its cards are begun", async () => {

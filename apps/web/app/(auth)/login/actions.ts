@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
 import { eq } from "drizzle-orm";
 import { isEmail, normalizeEmail } from "@/lib/account";
-import { MustWait, signIn, signOut, signsIn, toProvider } from "@/lib/auth";
+import { SUSPENDED_MESSAGE } from "@/lib/account-status";
+import { AccountSuspended, MustWait, signIn, signOut, signsIn, toProvider } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { canMail } from "@/lib/email";
@@ -52,6 +53,7 @@ async function notSignedIn(email: string, password: string): Promise<string | nu
     await signIn("password", { email, password, redirect: false });
     return null;
   } catch (e) {
+    if (e instanceof AccountSuspended) return SUSPENDED_MESSAGE;
     if (e instanceof MustWait) return tooManyTries(await getLang(), e.minutes, canMail() ? "mail" : "wait");
     if (e instanceof AuthError) return WRONG;
     throw e;
