@@ -8,7 +8,7 @@ import type { PreviewEdit, Unfit } from "@/components/deck-preview";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
-import { ReportDataPanel, type TypedNumber } from "@/components/slides-data-panel";
+import { ReportDataPanel } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
 import type { Money, Receipt } from "@/lib/receipt";
@@ -26,7 +26,8 @@ import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/can
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { useDraft } from "@/components/studio/use-draft";
 import { FitNote, PdfNote } from "@/components/studio/fit-note";
-import { SaveNotes } from "@/components/studio/save-notes";
+import { useNumbers } from "@/components/studio/use-numbers";
+import { NumberNote, SaveNotes } from "@/components/studio/save-notes";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
@@ -145,12 +146,22 @@ export function SlidesStudio(props: StudioProps) {
   const canManage = can(access.level, "manage", ctx);
   const router = useRouter();
   const [typed, setTyped] = useState<Typed | null>(null);
-  const [typedNumbers, setTypedNumbers] = useState<Record<string, TypedNumber>>({});
   const [composing, setComposing] = useState(false);
-  const [data, setData] = useState(props.data);
+  /** The server's data a number was edited over; until the page is read again, the link is behind by that edit. */
+  const [editedOver, setEditedOver] = useState<DeckData | null>(null);
+  const numbers = useNumbers({ deckId: deck.id, userId: props.me, initial: props.data, onSaved: () => setEditedOver(props.data), textSent: () => draft.underWay() });
+  const { data, setData } = numbers;
+  /** The first of these numbers that a slide has, and that slide; the others hold nothing up. */
+  const looseNumber = (text: string, keys: string[]) => {
+    if (!keys.length) return null;
+    for (const [slide, words] of reportSlides(text).entries()) {
+      const found = slideValueKeys(words, data).find(({ key }) => keys.includes(key));
+      if (found) return { slide, key: found.key };
+    }
+    return null;
+  };
   /** Whether something on the screen is in no text or number yet: an input method composes it, or it stands in the field of a number the slides have. */
-  const isLoose = (text: string) => composing || typed?.composing !== undefined
-    || (Object.keys(typedNumbers).length > 0 && reportSlides(text).some((slide) => slideValueKeys(slide, data).some(({ key }) => typedNumbers[key])));
+  const isLoose = (text: string) => composing || typed?.composing !== undefined || looseNumber(text, Object.keys(numbers.typed)) !== null;
   const [reveal, setReveal] = useState<{ source: string; slide: number; offset: number } | null>(null);
   const draft = useDraft({
     deckId: deck.id, userId: props.me, canEdit, initial: { markdown: props.markdown, mark: props.mark, changedAt: props.changedAt },
@@ -161,8 +172,6 @@ export function SlidesStudio(props: StudioProps) {
   });
   const { markdown } = draft;
   const loose = isLoose(markdown);
-  /** The server's data a number was edited over; until the page is read again, the link is behind by that edit. */
-  const [editedOver, setEditedOver] = useState<DeckData | null>(null);
   const [theme, setTheme] = useState({ slug: deck.theme, css: props.themeCss });
   const [messages, setMessages] = useState(props.messages);
   const [turn, setTurn] = useState<Turn | null>(null);
@@ -258,7 +267,7 @@ export function SlidesStudio(props: StudioProps) {
   useEffect(() => {
     if (arrived.current === props.changedAt) return;
     arrived.current = props.changedAt;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft decides whether this answer is newer than what is known here
+    // the draft decides whether this answer is newer than what is known here
     if (draft.arrived({ markdown: props.markdown, mark: props.mark, changedAt: props.changedAt })) setData(props.data);
   });
   // Going back shows the page as the router kept it, however old; the lock's answer says whether there is a newer one.
@@ -266,22 +275,31 @@ export function SlidesStudio(props: StudioProps) {
 
   // What reads the slides from the server waits until everything typed is there, and does not go on without it.
   const [blocked, setBlocked] = useState<{ again: () => void } | null>(null);
-  if (blocked && (draft.state === "saved" || draft.state === "idle")) setBlocked(null);
+  const unsavedNumber = looseNumber(markdown, Object.keys(numbers.typed));
+  if (blocked && !unsavedNumber && (draft.state === "saved" || draft.state === "idle")) setBlocked(null);
+  /** Resolves to whether the server has every word and number typed here. A number it does not have is shown to the person. */
+  const allSaved = async () => {
+    // the text first: the numbers wait for what is on its way
+    const [text, left] = await Promise.all([draft.saved(), numbers.saved()]);
+    const number = looseNumber(markdown, left);
+    if (number) { setSelected(number.slide); setPanel("data"); }
+    if (text && !number) setBlocked(null);
+    return text && !number;
+  };
   const whenSaved = async (run: () => void) => {
-    const ok = await draft.saved();
-    setBlocked(ok ? null : { again: () => void whenSaved(run) });
-    if (ok) run();
+    const ok = await allSaved();
+    if (ok) run(); else setBlocked({ again: () => void whenSaved(run) });
   };
   const [opening, startOpening] = useTransition();
   // the dialog, which the server renders, must describe the slides it publishes
   const openPublish = () => whenSaved(() => startOpening(() => { router.refresh(); setDialog("publish"); }));
   const present = () => {
     const url = `/api/decks/${deck.id}/preview?mode=present`;
-    if (!draft.hasUnsaved()) { window.open(url, "_blank", "noopener"); return; }
+    if (!draft.hasUnsaved() && !numbers.hasUnsaved()) { setBlocked(null); window.open(url, "_blank", "noopener"); return; }
     // opened in the click: a browser blocks a window that comes later
     const win = window.open("", "_blank");
-    void draft.saved().then((ok) => {
-      setBlocked(ok ? null : { again: present });
+    void allSaved().then((ok) => {
+      if (!ok) setBlocked({ again: present });
       if (!ok || !win) { win?.close(); return; }
       win.opener = null;
       win.location.replace(url);
@@ -434,10 +452,10 @@ export function SlidesStudio(props: StudioProps) {
     const entry = turnStop.beginTurn({ message, attachments, before, preStart: true });
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
-    // the turn starts from the Markdown on the server; text edited a moment ago must be there first
-    const draftOk = await draft.saved();
+    // the turn starts from what the server has; words and numbers typed a moment ago must be there first
+    const savedOk = await allSaved();
     if (!turnStop.isActive(entry)) return;
-    if (!draftOk) {
+    if (!savedOk) {
       turnStop.finishTurn(entry);
       setMessages(before);
       if (!replaceId) {
@@ -448,7 +466,6 @@ export function SlidesStudio(props: StudioProps) {
       return;
     }
     turnStop.markStarted(entry);
-    setBlocked(null);
     setRefused(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -581,7 +598,7 @@ export function SlidesStudio(props: StudioProps) {
   const restore = async (version: number, ask = true) => {
     if (restoring || (ask && !window.confirm(t("把第 {n} 版恢复成最新版本？发布后读者才会看到。", { n: version })))) return;
     setRestoring(true);
-    if (!(await draft.saved())) {
+    if (!(await allSaved())) {
       setRestoring(false);
       setDialog(null);
       setBlocked({ again: () => void restore(version, ask) });
@@ -708,6 +725,7 @@ export function SlidesStudio(props: StudioProps) {
       </p>
     ),
     (draft.state === "failed" || draft.state === "busy" || draft.state === "conflict") && <SaveNotes key="save" draft={draft} blocked={blocked} />,
+    blocked && unsavedNumber && <NumberNote key="number" label={data.values[unsavedNumber.key]?.label || unsavedNumber.key} typed={numbers.typed[unsavedNumber.key]} onAgain={blocked.again} />,
     canEdit && !generating && goBack !== undefined && (
       <p key="replaced" role="status" className="note flex flex-wrap items-center gap-x-3 gap-y-2 bg-background">
         {justRestored
@@ -791,9 +809,9 @@ export function SlidesStudio(props: StudioProps) {
     {
       key: "data" as const, label: t(kind.panels[1].label),
       body: current !== null ? (
-        <ReportDataPanel deckId={deck.id} index={current} slide={slides[current] ?? ""} data={shownData}
-          files={files} people={props.people} canEdit={canEdit && heldBy === null && !restoring} onSaved={(next) => { setData(next); setEditedOver(props.data); }}
-          typed={typedNumbers} onTyped={(key, next) => setTypedNumbers((all) => { const rest = { ...all }; delete rest[key]; return next ? { ...rest, [key]: next } : rest; })} />
+        <ReportDataPanel index={current} slide={slides[current] ?? ""} data={shownData}
+          files={files} people={props.people} canEdit={canEdit && heldBy === null && !restoring}
+          typed={numbers.typed} onTyped={numbers.type} onSave={(key, decided) => void numbers.save(key, decided)} />
       ) : (
         <p className="px-4 pt-1 text-sm text-muted">{t("选一页查看它用到的数字")}</p>
       ),
