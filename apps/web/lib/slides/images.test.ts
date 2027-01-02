@@ -101,15 +101,34 @@ test("all slide HTML exit points hydrate stored slide photos", () => {
   }
 });
 
-test("runtime CSS keeps .slide img max-height: 100% and scales data-wd-img to remaining height in 16:9 modes", () => {
+test("runtime CSS keeps .slide img max-height: 100% and enforces a legible min-height for data-wd-img in 16:9 and print modes", () => {
   const root = join(import.meta.dirname, "../../../..");
   const css = readFileSync(join(root, "runtime/webdeck.css"), "utf8");
   const generated = readFileSync(join(root, "packages/deck/src/runtime.generated.ts"), "utf8");
   assert.match(css, /\.slide img\s*\{\s*max-width:\s*100%;\s*max-height:\s*100%;\s*border-radius:\s*12px;\s*\}/);
   assert.doesNotMatch(css, /\.slide\.center img\s*\{/);
-  assert.match(css, /body:not\(\.wd-web\) \.slide img\[data-wd-img\]\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-height:\s*0;[^}]*max-height:\s*100%;/);
+
+  // 16:9 modes must shrink photos to remaining space, but never below a legible min-height (so text-heavy slides overflow to scroll/next PDF page instead of crushing photos to 0px).
+  const screenRule = css.match(/body:not\(\.wd-web\)\s+\.slide\s+img\[data-wd-img\]\s*\{([^}]*)\}/);
+  assert.ok(screenRule, "expected body:not(.wd-web) .slide img[data-wd-img] rule");
+  assert.match(screenRule[1], /flex:\s*0 1 auto;/);
+  assert.match(screenRule[1], /max-height:\s*100%;/);
+  const screenMin = screenRule[1].match(/min-height:\s*(\d+)px;/);
+  assert.ok(screenMin && Number(screenMin[1]) >= 160, `expected legible min-height >= 160px on screen 16:9 photo, got: ${screenRule[1]}`);
+
+  const printBlock = css.match(/@media print\s*\{[\s\S]*?\.slide\s+img\[data-wd-img\]\s*\{([^}]*)\}/);
+  assert.ok(printBlock, "expected @media print .slide img[data-wd-img] rule");
+  assert.match(printBlock[1], /flex:\s*0 1 auto;/);
+  const printMin = printBlock[1].match(/min-height:\s*(\d+)px;/);
+  assert.ok(printMin && Number(printMin[1]) >= 160, `expected legible min-height >= 160px on print photo, got: ${printBlock[1]}`);
+
+  // When a text-heavy slide overflows into scrollable present mode (.wd-long), the photo must not stay squished and split rows must remain scrollable.
+  assert.match(css, /body\.wd-present\s+\.slide\.wd-long\s+img\[data-wd-img\]\s*\{[^}]*flex-shrink:\s*0;/);
+  assert.match(css, /body:not\(\.wd-web\)\s+\.slide:not\(\.wd-long\)\.split:has\(img\[data-wd-img\]\)/);
+
   assert.match(css, /body\.wd-web \.slide img\[data-wd-img\]\s*\{[^}]*max-height:\s*520px;/);
-  assert.ok(generated.includes("body:not(.wd-web) .slide img[data-wd-img]"), "runtime.generated.ts must be rebuilt from runtime/webdeck.css");
+  assert.ok(generated.includes(`min-height: ${screenMin[1]}px;`), "runtime.generated.ts must be rebuilt from runtime/webdeck.css");
+  assert.ok(generated.includes("body.wd-present .slide.wd-long img[data-wd-img]"), "runtime.generated.ts must include .wd-long photo rule");
 });
 
 test("stripFileSlots removes unfilled data-wd-file tags without touching stored or plain images", () => {
