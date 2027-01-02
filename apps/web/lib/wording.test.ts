@@ -122,7 +122,7 @@ test("slides: the words asked for stay through a retry, a continued answer and a
   assert.deepEqual(reportSlides(first.markdown), [`# ${HEADLINE}`, "## 我们做什么"]);
   assert.deepEqual([first.notices, await kept(id)], [NOTICE, NOTICE]);
 
-  const other = await turn([["<slide>\n## 我们卖阀门\n</slide><reply-lang>zh-CN</reply-lang><reply>改了第 2 页</reply>", end]], 1);
+  const other = await turn([['<slide replace="2">\n## 我们卖阀门\n</slide><reply-lang>zh-CN</reply-lang><reply>改了第 2 页</reply>', end]], 1);
   assert.deepEqual(reportSlides(other.markdown), [`# ${HEADLINE}`, "## 我们卖阀门"]);
   assert.deepEqual([other.notices, await kept(id)], [[], null]);
 });

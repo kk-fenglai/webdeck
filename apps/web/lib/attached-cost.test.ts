@@ -200,14 +200,14 @@ const attachedIn = (bodies: string[]) => bodies.flatMap((b) => (JSON.parse(b) as
 const RESENT: [name: string, slideIndex: number | null, answer: (file: string) => string, shows: string[]][] = [
   ["the whole deck, cost not sent again", null, () => slidesAnswer([], [], ["# 新报价 {{v:price}}\n\n成本 {{v:cost}}", REST]), ["2.83", "1.52"]],
   ["the whole deck, cost under its own name", null, (f) => slidesAnswer([{ key: "cost", value: 9.99, source: at(f, "C2") }], [], [HEAD, REST]), ["2.83", "1.52"]],
-  ["one slide, cost under its own name", 0, (f) => slidesAnswer([{ key: "cost", value: 9.99, source: at(f, "C2") }], [], [HEAD]), ["2.83", "1.52"]],
+  ["one slide, cost under its own name", 0, (f) => slidesAnswer([{ key: "cost", value: 9.99, source: at(f, "C2") }], [], [HEAD]).replace("<slide>", '<slide replace="1">'), ["2.83", "1.52"]],
   ["the whole deck, a chart and a profit sent again under their own names", null, (f) => slidesAnswer([{ key: "cost", value: 2.83, source: at(f, "C2") }, profit("cost")], [costChart("price", "cost")], ["# 报价", REST]), ["2.83", "1.52"]],
   ["the whole deck, cost under a new name", null, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, unit: "EUR", source: at(f, "C2") }], [], ["# 报价 {{v:price}}\n\n成本 {{v:unit_cost}} USD"]), ["2.83 USD"]],
-  ["one slide, cost under a new name", 0, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(f, "C2") }], [], ["# 报价 {{v:price}}\n\n成本 {{v:unit_cost}}"]), ["2.83", "1.52"]],
+  ["one slide, cost under a new name", 0, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(f, "C2") }], [], ["# 报价 {{v:price}}\n\n成本 {{v:unit_cost}}"]).replace("<slide>", '<slide replace="1">'), ["2.83", "1.52"]],
   ["the whole deck, a chart with the new name", null, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(f, "C2") }], [costChart("price", "unit_cost")], ["# 报价", "{{chart:ch}}"]), ["2.83"]],
-  ["one slide, a chart with the new name", 1, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(f, "C2") }], [costChart("price", "unit_cost")], ["{{chart:ch}}"]), ["2.83"]],
+  ["one slide, a chart with the new name", 1, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(f, "C2") }], [costChart("price", "unit_cost")], ["{{chart:ch}}"]).replace("<slide>", '<slide replace="2">'), ["2.83"]],
   ["the whole deck, a profit worked out from the new name", null, (f) => slidesAnswer([{ key: "unit_cost", value: 2.83, source: at(f, "C2") }, profit("unit_cost")], [], ["# 利润 {{v:profit}}"]), ["1.52"]],
-  ["one slide, a profit worked out from the new name", 1, (f) => slidesAnswer([{ key: "unit_cost", value: 2.83, source: at(f, "C2") }, profit("unit_cost")], [], ["## 利润 {{v:profit}}"]), ["2.83", "1.52"]],
+  ["one slide, a profit worked out from the new name", 1, (f) => slidesAnswer([{ key: "unit_cost", value: 2.83, source: at(f, "C2") }, profit("unit_cost")], [], ["## 利润 {{v:profit}}"]).replace("<slide>", '<slide replace="2">'), ["2.83", "1.52"]],
 ];
 for (const [name, slideIndex, reply, shows] of RESENT) test(`a cost already on the page stays: ${name}`, async () => {
   const { id, file } = await costOnPage();
