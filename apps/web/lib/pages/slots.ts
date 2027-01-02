@@ -112,6 +112,13 @@ export function fillSlots(html: string, filled: Map<number, string>): string {
   });
 }
 
+/** Removes unfilled `<img data-wd-file="...">` tags so broken images and their alt text are not left on slides. */
+export function stripFileSlots(html: string): string {
+  return replaceImgs(html, (tag) => (attr(tag, "data-wd-file") !== null ? "" : tag))
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function allImageIds(html: string): string[] {
   const ids = new Set<string>();
   for (const tag of imgTags(html)) {
@@ -129,4 +136,14 @@ export function mapStoredImages(html: string, fn: (img: StoredImage) => string):
     const id = attr(tag, "data-wd-img");
     return id ? fn({ id, tag }) : tag;
   });
+}
+
+/** Browser-safe: injects `src` URLs into stored `<img data-wd-img="...">` tags; leaves unmapped tags untouched. */
+export function hydrateSlideImages(html: string, urls: Record<string, string>, o: { stripNotes?: boolean } = {}): string {
+  const hydrated = mapStoredImages(html, ({ id, tag }) => {
+    const url = urls[id];
+    if (!url) return tag;
+    return `${tagBody(strip(tag, "src"))} src="${url.replace(/"/g, "&quot;")}">`;
+  });
+  return o.stripNotes ? withoutImageNotes(hydrated) : hydrated;
 }

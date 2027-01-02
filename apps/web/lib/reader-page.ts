@@ -6,6 +6,7 @@ import { slidesPrivacyNote } from "@/lib/privacy-note";
 import { inLang, namedAs, publicHtml } from "@/lib/public-html";
 import { loadPublicationLangs, type loadPublication } from "@/lib/publish";
 import { slidesReader } from "@/lib/slides/frame";
+import { hydrateDeckHtml } from "@/lib/slides/images";
 
 type Reader = {
   /** ?lang=, the language cookie and Accept-Language, in the order they count. */
@@ -33,5 +34,6 @@ export async function slidesPage({ pub, deck, title, html, markdown, data }: Non
     pollUrl: `/api/p/${slug}/version`,
     labels: lang.startsWith("zh") ? { updated: "幻灯片已更新", reload: "刷新" } : { updated: "These slides were updated", reload: "Reload" },
   });
-  return { lang, available, html: slidesReader({ html: publicHtml(stored, data), lang, title, langs: available, end: slidesPrivacyNote({ lang, email: !!email }) + switcher, head: tracker }) };
+  const body = await hydrateDeckHtml(publicHtml(stored, data), deck.id, { pub: pub.id, stripNotes: true });
+  return { lang, available, html: slidesReader({ html: body, lang, title, langs: available, end: slidesPrivacyNote({ lang, email: !!email }) + switcher, head: tracker }) };
 }

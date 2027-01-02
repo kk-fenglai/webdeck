@@ -31,6 +31,15 @@ test("total text over maxChars is refused with the overflowing file name instead
 test("duplicate files are deduplicated before checking the limit", () => {
   const same = (id: string, name: string) => ({ id, name, pages: [{ page: 1, text: "字".repeat(800) }], sheets: null });
   const text = sourcesText([same("a", "a.pdf"), same("b", "a-copy.pdf")], 1000);
-  assert.match(text, /<file id="a">/);
-  assert.doesNotMatch(text, /<file id="b">/);
+  assert.match(text, /<file id="a"/);
+  assert.doesNotMatch(text, /<file id="b"/);
+});
+
+test("uploaded images without extracted text are marked image=\"yes\" and not reported as (empty)", () => {
+  const photo: SourceFile = { id: "img-1", name: "product.jpg", kind: "image", pages: [], sheets: null };
+  const photo2: SourceFile = { id: "img-2", name: "factory.jpg", kind: "image", pages: [], sheets: null };
+  const text = sourcesText([photo, photo2]);
+  assert.match(text, /<file id="img-1" name="product\.jpg" image="yes">/);
+  assert.match(text, /<file id="img-2" name="factory\.jpg" image="yes">/);
+  assert.doesNotMatch(text, /\(empty\)/);
 });

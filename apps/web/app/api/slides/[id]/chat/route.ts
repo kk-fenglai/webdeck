@@ -15,6 +15,8 @@ import { turnResponse } from "@/lib/pages/turn-stream";
 import { MAX_MESSAGE, runTurn } from "@/lib/slides/run-turn";
 import { loadDeckData, loadSources } from "@/lib/slides/store";
 import { markOf } from "@/lib/slides/draft";
+import { signDeckImages } from "@/lib/slides/images";
+import { allImageIds } from "@/lib/pages/slots";
 import { reportSlides } from "@/lib/slides/turn";
 import { markFailedTurns } from "@/lib/slides/studio";
 import { msg, type Refused } from "@/lib/i18n/errors";
@@ -117,7 +119,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         deck, org: m.org, userId: m.user.id, message, turnId: userMessage.id, slideIndex, uiLang, slides, page: !deck.departmentId,
         stored, data, sources, mayAsk: true, lockToken, signal, onEvent: send,
       }).finally(release);
-      if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
+      if (turn.status === "saved") {
+        const images = await signDeckImages(deck.id, { ids: allImageIds(turn.markdown) });
+        send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt, images });
+      }
       else if (turn.status === "replied") send({ type: "answered" });
       else if (turn.status === "aborted" && watch.signal.aborted) send({ type: "stopped" });
       else send({ type: "error", message: turn.status === "aborted" ? msg("timeout") : turn.message });
