@@ -91,7 +91,14 @@ const headText = (html: string, tag: RegExp) => {
   return text === undefined ? null : decodeEntities(text);
 };
 const TITLE = /<title>([\s\S]*?)<\/title>/;
-const customerOf = (html: string) => headText(html, /<meta property="og:description" content="([^"]*)">/)?.match(/ · (?:给 (.+) 的幻灯片|(?:Slides|Proposal) for (.+))$/)?.slice(1).find(Boolean) ?? null;
+/** The customer a slides page was published for, or null. */
+export const customerOf = (html: string) => headText(html, /<meta property="og:description" content="([^"]*)">/)?.match(/ · (?:给 (.+) 的幻灯片|(?:Slides|Proposal) for (.+))$/)?.slice(1).find(Boolean) ?? null;
+
+/** The company a slides page was published under, or null when the HTML carries none. */
+export const companyOf = (html: string) => {
+  const name = headText(html, /<meta property="og:site_name" content="([^"]*)">/);
+  return name === null ? null : (isUnnamed(name) ? "Allpage" : name);
+};
 
 /** The theme a slides page was rendered in. */
 export const themeOf = (html: string) => headText(html, /<html\b[^>]* data-theme="([^"]*)"/);
@@ -102,8 +109,21 @@ export function shareDescription(company: string, customer: string | null, lang:
   return `${company} · ${customer ? (zh ? `给 ${customer} 的幻灯片` : `Slides for ${customer}`) : zh ? "幻灯片" : "Slides"}`;
 }
 
+/** Link-preview metadata tags for a published free page. */
+export function pageShareMeta({ title, company, url }: { title: string; company: string; url: string }): string {
+  return [
+    `<meta name="description" content="${esc(company)}">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:title" content="${esc(title)}">`,
+    `<meta property="og:description" content="${esc(company)}">`,
+    `<meta property="og:site_name" content="${esc(company)}">`,
+    `<meta property="og:url" content="${esc(url)}">`,
+    `<meta name="robots" content="noindex">`,
+  ].join("\n");
+}
+
 /**
- * A translation of the slides page `main` under the title and the customer `main` was published with. Its own may be the
+ * A translation of the slides page `main` under the title, customer and company `main` was published with. Its own may be the
  * draft's: the languages of a link can be updated without publishing the slides again.
  */
 export function namedAs(main: string, translation: string): string {
@@ -116,11 +136,12 @@ export function namedAs(main: string, translation: string): string {
     meta("og:title", title);
   }
   const customer = customerOf(main);
-  if (customerOf(translation) !== customer) {
-    const company = headText(translation, /<meta property="og:site_name" content="([^"]*)">/) ?? "";
+  const company = companyOf(main) ?? companyOf(translation) ?? "";
+  if (customerOf(translation) !== customer || companyOf(translation) !== company) {
     const text = shareDescription(company, customer, translation.match(/<html lang="([^"]*)"/)?.[1] ?? "");
     meta("description", text);
     meta("og:description", text);
+    meta("og:site_name", company);
   }
   return head + rest;
 }
@@ -143,4 +164,15 @@ export function publishedTitle(v: { kind: DeckKind; html: string; slideTitles: s
   if (v.kind !== "page") return headText(v.html, TITLE);
   const [saved, published] = v.slideTitles;
   return published ?? (saved === draft ? draft : documentTitle(v.html));
+}
+
+/**
+ * The company a version was published under; `current` is the org's public name now (`senderOf(org) ?? "Allpage"`).
+ * Slides carry it in their HTML (`og:site_name`). A free page's version records it as the third entry of `slideTitles`,
+ * after the saved and published titles; versions published before that was recorded fall back to `current`.
+ */
+export function publishedCompany(v: { kind: DeckKind; html: string; slideTitles: string[] }, current: string): string {
+  if (v.kind !== "page") return companyOf(v.html) ?? current;
+  const recorded = v.slideTitles[2];
+  return recorded ? (isUnnamed(recorded) ? "Allpage" : recorded) : current;
 }

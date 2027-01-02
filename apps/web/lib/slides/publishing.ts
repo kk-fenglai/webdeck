@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, ne } from "drizzle-orm";
+import { senderOf } from "@/lib/author";
 import { contentLang, slidesText } from "@/lib/content-lang";
 import { withTransaction } from "@/lib/db";
 import { decks, deckTranslations, deckVersions, publicationLangs, publications, type orgs } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
-import { publicHtml, publishedTitle } from "@/lib/public-html";
-import { publishDeck, type DbExecutor, type PublishSettings } from "@/lib/publish";
+import { publicHtml, publishedCompany, publishedTitle } from "@/lib/public-html";
+import { publishDeck, updateLinkSettings, type DbExecutor, type PublishSettings } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { linkSettings, publishProblem } from "@/lib/slides/sharing";
 import { outdatedLangs } from "@/lib/slides/translations";
@@ -47,8 +48,28 @@ export async function publishReportAs(userId: string, org: typeof orgs.$inferSel
     const translations = fresh.kind === "page" ? [] : await tx.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, fresh.id), ne(deckTranslations.lang, contentLang(slidesText(fresh.markdown), fresh.lang))));
     const outdated = outdatedLangs(translations, fresh.markdown, [...now.keys()]);
     if (!live || link.versionId !== pub.versionId) return { pub, outdated, outcome: "new" as const };
-    const retitled = fresh.kind === "page" && publishedTitle({ kind: fresh.kind, html: row.html, slideTitles: row.slideTitles }, fresh.title) !== fresh.title;
-    return { pub, outdated, outcome: retitled || !isDeepStrictEqual(before, now) ? "updated" as const : "same" as const };
+    const companyNow = senderOf(org) ?? "Allpage";
+    const metaChanged = fresh.kind === "page" && (
+      publishedTitle({ kind: fresh.kind, html: row.html, slideTitles: row.slideTitles }, fresh.title) !== fresh.title
+      || publishedCompany({ kind: fresh.kind, html: row.html, slideTitles: row.slideTitles }, companyNow) !== companyNow
+    );
+    return { pub, outdated, outcome: metaChanged || !isDeepStrictEqual(before, now) ? "updated" as const : "same" as const };
+  });
+}
+
+/**
+ * Saves the settings of a live link, as `userId`, under the same lock as publishing. Nothing is published: readers keep
+ * the version they have. `settings` gets the link as it is under that lock.
+ */
+export async function saveLinkAs(userId: string, org: typeof orgs.$inferSelect, deck: typeof decks.$inferSelect, settings: (link: typeof publications.$inferSelect) => Promise<PublishSettings>) {
+  const access = await accessFor(userId, org.id, deck);
+  return withTransaction(async (tx) => {
+    await tx.select({ id: decks.id }).from(decks).where(eq(decks.id, deck.id)).for("update");
+    const [link] = await tx.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1);
+    if (!link || link.revokedAt) throw new PublishRefused(msg("link.revoked"));
+    const problem = access.level === "manage" ? publishProblem(access.level, true, access) : msg("forbidden");
+    if (problem) throw new PublishRefused(problem);
+    return updateLinkSettings(link.id, await settings(link), tx);
   });
 }
 

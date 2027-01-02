@@ -73,9 +73,10 @@ async function opened(id: string, tz: string, opts: { lang?: "zh" | "en"; publis
   const deck = await deckOf(id);
   const mark = deck.kind === "page" ? "" : await markNow(id);
   const publish = deck.kind === "page" ? pages.publishPage.bind(null, id) : slides.publishSlides.bind(null, id, mark);
+  const saveLink = deck.kind === "page" ? pages.savePageLink.bind(null, id) : slides.saveSlidesLink.bind(null, id);
   const { value } = await actAs("a", async () => panel({
     deck, pub: (await linkOf(id)) ?? null, outdated, placeholders: { total: 0, pages: [] }, published,
-    actions: { publish, revoke: async () => {} } as never, canManage,
+    actions: { publish, save: saveLink, revoke: async () => {} } as never, canManage,
   }), { cookies: { tz, lang } });
   const { fields, save } = find(value, (p) => !!p.save)!;
   const input = find(value, (p) => p.name === "expiresAt");
@@ -147,16 +148,18 @@ for (const kind of ["slides", "page"] as const) {
     const bad = await (await opened(id, SHANGHAI)).save({ expiresAt: "2026-12-29" });
     assert.ok(!bad.ok && bad.error.code === "expiry.past" && bad.field === "expiresAt");
 
-    // clearing expiresAt reopens the link
+    // clearing expiresAt reopens the link (requireEmail is still on from above)
     assert.ok((await (await opened(id, SHANGHAI)).save({ expiresAt: "" })).ok);
     assert.equal(closedReason(await linkOf(id)), null);
-    assert.ok((await opened(id, SHANGHAI)).text.includes("拿到链接的人都能打开"));
+    const cleared = (await opened(id, SHANGHAI)).text;
+    assert.ok(cleared.includes("需要留邮箱才能查看") && !cleared.includes("链接已过期"));
 
     // expire again, then extend to a future date -> reopens
     await db.update(publications).set({ expiresAt: new Date("2026-12-30T15:59:59.000Z") }).where(eq(publications.deckId, id));
     assert.ok((await (await opened(id, SHANGHAI)).save({ expiresAt: "2027-01-10" })).ok);
     assert.equal(closedReason(await linkOf(id)), null);
-    assert.ok((await opened(id, SHANGHAI)).text.includes("拿到链接的人都能打开"));
+    const extended = (await opened(id, SHANGHAI)).text;
+    assert.ok(extended.includes("需要留邮箱才能查看") && !extended.includes("链接已过期"));
   });
 }
 
@@ -239,7 +242,7 @@ test("slides: updating an expired link does not leave a 'Published' studio notic
   // expire the link, then edit slides so publishing creates v2
   await db.update(publications).set({ expiresAt: new Date("2026-12-30T15:59:59.000Z") }).where(eq(publications.deckId, id));
   await db.update(decks).set({ markdown: "# Two\n" }).where(eq(decks.id, id));
-  const updated = await (await opened(id, SHANGHAI)).save({});
+  const updated = await (await opened(id, SHANGHAI, { outdated: true })).save({});
   assert.ok(updated.ok && updated.to);
   const params = Object.fromEntries(new URL(updated.to, "http://x").searchParams);
   assert.equal(params.published, "expired", "must not redirect with published=1 when link is expired");
