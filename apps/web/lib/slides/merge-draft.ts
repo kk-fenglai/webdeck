@@ -11,9 +11,51 @@ export type Merge = { merged: string } | { conflict: Conflict };
 const frontOf = (markdown: string) => markdown.slice(0, markdown.length - parseFrontmatter(markdown).body.length);
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** Whether `side` moved at least one unchanged slide from `base` to a different position. */
+function hasMoved(base: string[], side: string[]): boolean {
+  for (let i = 0; i < base.length; i++) {
+    if (side[i] === base[i]) continue;
+    for (let j = 0; j < side.length; j++) {
+      if (j !== i && side[j] !== base[j] && side[j] === base[i]) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * When `side` is an unambiguous pure reordering of `base` (same slides, no text edits, no duplicate-slide ambiguity
+ * among moved slides), returns `perm` such that `side[j] === base[perm[j]]`. Otherwise null.
+ */
+function purePermutation(base: string[], side: string[]): number[] | null {
+  const perm = new Array<number>(base.length).fill(-1);
+  const used = new Set<number>();
+  for (let i = 0; i < base.length; i++) {
+    if (side[i] === base[i]) { perm[i] = i; used.add(i); }
+  }
+  const counts = new Map<string, number[]>();
+  for (let i = 0; i < base.length; i++) {
+    if (used.has(i)) continue;
+    const list = counts.get(base[i]) ?? [];
+    list.push(i);
+    counts.set(base[i], list);
+  }
+  for (let j = 0; j < side.length; j++) {
+    if (perm[j] !== -1) continue;
+    const list = counts.get(side[j]);
+    if (!list || list.length !== 1) return null;
+    const src = list[0];
+    if (used.has(src)) return null;
+    perm[j] = src;
+    used.add(src);
+  }
+  return perm;
+}
+
 /**
  * `mine` and `theirs` were both made from `base`. They are put together only when neither side added or removed a slide
- * and no slide was changed differently by both. With `prefer`, a person has decided: that side wins where both changed.
+ * and no slide was changed differently by both (a pure reorder on one side composes with text edits on the other; any
+ * conflicting reorder asks about the whole deck so no slide is ever dropped or duplicated). With `prefer`, a person has
+ * decided: that side wins where both changed.
  */
 export function mergeDrafts(base: string, mine: string, theirs: string, prefer?: "mine" | "theirs"): Merge {
   if (mine === theirs || mine === base) return { merged: theirs };
@@ -24,6 +66,18 @@ export function mergeDrafts(base: string, mine: string, theirs: string, prefer?:
   if (!b.length || m.length !== b.length || t.length !== b.length) return whole();
   const [bf, mf, tf] = [base, mine, theirs].map(frontOf);
   if (mf !== bf && tf !== bf && mf !== tf) return whole();
+
+  const [mMoved, tMoved] = [hasMoved(b, m), hasMoved(b, t)];
+  if (mMoved || tMoved) {
+    if (mMoved && tMoved) return whole();
+    const perm = mMoved ? purePermutation(b, m) : purePermutation(b, t);
+    if (!perm) return whole();
+    const other = mMoved ? t : m;
+    const slides = perm.map((i) => other[i]);
+    const front = mf !== bf ? mf : tf;
+    const merged = front + assembleMarkdown("", slides, null);
+    return same(reportSlides(merged), slides) && frontOf(merged) === front ? { merged } : whole();
+  }
 
   const both = b.flatMap((was, i) => (m[i] !== was && t[i] !== was && m[i] !== t[i] ? [i] : []));
   if (both.length && !prefer) return { conflict: { slides: both } };

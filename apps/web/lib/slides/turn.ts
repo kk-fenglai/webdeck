@@ -107,9 +107,29 @@ export function assembleReplacedSlides(current: string, replacements: { index: n
   return front + existing.join(SEPARATOR) + "\n";
 }
 
+/** Bigram Dice similarity in [0, 1] for distinguishing an edited existing slide from a newly added slide. */
+function slideSimilarity(a: string, b: string): number {
+  const s1 = a.trim(), s2 = b.trim();
+  if (!s1 || !s2) return 0;
+  if (s1 === s2) return 1;
+  if (s1.length < 2 || s2.length < 2) return s1 === s2 ? 1 : 0;
+  const counts = new Map<string, number>();
+  for (let i = 0; i < s1.length - 1; i++) {
+    const bg = s1.slice(i, i + 2);
+    counts.set(bg, (counts.get(bg) ?? 0) + 1);
+  }
+  let shared = 0;
+  for (let i = 0; i < s2.length - 1; i++) {
+    const bg = s2.slice(i, i + 2);
+    const n = counts.get(bg) ?? 0;
+    if (n > 0) { shared++; counts.set(bg, n - 1); }
+  }
+  return (2 * shared) / (s1.length - 1 + (s2.length - 1));
+}
+
 /**
  * When a deck gained slides (`after.length > before.length` and `before.length > 0`), returns the 0-based index in
- * `after` of the newly added slide (via LCS), or null when no slide was added.
+ * `after` of the newly added slide (ignoring in-place edits of existing slides), or null when no slide was added.
  */
 export function addedSlideIndex(before: string[], after: string[]): number | null {
   if (!before.length || after.length <= before.length) return null;
@@ -121,15 +141,38 @@ export function addedSlideIndex(before: string[], after: string[]): number | nul
       dp[i][j] = before[i] === after[j] ? 1 + dp[i + 1][j + 1] : Math.max(dp[i + 1][j], dp[i][j + 1]);
     }
   }
-  const matched = new Set<number>();
+  const anchors: [number, number][] = [[-1, -1]];
   let i = 0;
   let j = 0;
   while (i < m && j < n) {
-    if (before[i] === after[j]) { matched.add(j); i++; j++; }
+    if (before[i] === after[j]) { anchors.push([i, j]); i++; j++; }
     else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
     else j++;
   }
-  for (let k = 0; k < n; k++) if (!matched.has(k)) return k;
+  anchors.push([m, n]);
+  for (let a = 0; a + 1 < anchors.length; a++) {
+    const [bStart, aStart] = [anchors[a][0] + 1, anchors[a][1] + 1];
+    const [bEnd, aEnd] = anchors[a + 1];
+    const [bg, ag] = [bEnd - bStart, aEnd - aStart];
+    if (ag <= bg) continue;
+    if (bg === 0) return aStart;
+    // Both an edit and an insertion happened in this gap: match each before-slide to its closest after-slide.
+    const pairs: { bi: number; ai: number; sim: number }[] = [];
+    for (let bi = bStart; bi < bEnd; bi++) {
+      for (let ai = aStart; ai < aEnd; ai++) {
+        pairs.push({ bi, ai, sim: slideSimilarity(before[bi], after[ai]) });
+      }
+    }
+    pairs.sort((x, y) => y.sim - x.sim || x.bi - y.bi || x.ai - y.ai);
+    const matchedBefore = new Set<number>();
+    const matchedAfter = new Set<number>();
+    for (const p of pairs) {
+      if (matchedBefore.has(p.bi) || matchedAfter.has(p.ai)) continue;
+      matchedBefore.add(p.bi);
+      matchedAfter.add(p.ai);
+    }
+    for (let ai = aStart; ai < aEnd; ai++) if (!matchedAfter.has(ai)) return ai;
+  }
   return n - 1;
 }
 

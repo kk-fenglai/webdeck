@@ -86,8 +86,9 @@ function checkChart(c: Record<string, unknown>): DeckChart | Refused {
 
 const isRefused = (r: object): r is Refused => "reason" in r;
 
-const SLIDE_REPLACE_OPEN = /<slide[ \t]+replace="([1-9]\d*)">/;
-const PARTIAL_SLIDE_REPLACE = /<slide(?:[ \t]+(?:r(?:e(?:p(?:l(?:a(?:c(?:e(?:=(?:"(?:\d*"?)?)?)?)?)?)?)?)?)?)?)?$/;
+const SLIDE_ATTR_OPEN = /<slide[ \t]+([^<>]*)>/;
+const SLIDE_REPLACE_ATTR = /^replace[ \t]*=[ \t]*(?:"(\d+)"|'(\d+)')$/;
+const PARTIAL_SLIDE_ATTR = /<slide[ \t][^<>]*$/;
 
 /** Length of the longest suffix of `s` that is a proper prefix of one of the opening tags. */
 function partialOpenLen(s: string): number {
@@ -98,7 +99,7 @@ function partialOpenLen(s: string): number {
       if (s.endsWith(open.slice(0, n))) { best = n; break; }
     }
   }
-  const m = PARTIAL_SLIDE_REPLACE.exec(s);
+  const m = PARTIAL_SLIDE_ATTR.exec(s);
   if (m && m[0].length > best) best = m[0].length;
   return best;
 }
@@ -121,12 +122,18 @@ export class ReportStreamParser {
         const i = this.buf.indexOf(`<${t}>`);
         if (i !== -1 && (at === -1 || i < at)) { at = i; openLen = t.length + 2; tag = t; replace = undefined; }
       }
-      const rep = SLIDE_REPLACE_OPEN.exec(this.buf);
+      const rep = SLIDE_ATTR_OPEN.exec(this.buf);
       if (rep && (at === -1 || rep.index < at)) {
+        const attr = SLIDE_REPLACE_ATTR.exec(rep[1].trim());
+        if (!attr) {
+          this.buf = this.buf.slice(rep.index + rep[0].length);
+          out.push({ type: "error", message: msg("ai.badData"), detail: '无效的 <slide> 标签属性，修改单页请使用 <slide replace="N">（N 为从 1 开始的页号）' });
+          return out;
+        }
         at = rep.index;
         openLen = rep[0].length;
         tag = "slide";
-        replace = Number(rep[1]) - 1;
+        replace = Number(attr[1] ?? attr[2]) - 1;
       }
       if (tag === null) {
         // Text outside tags is dropped, keeping only a possible half-arrived opening tag.
@@ -156,15 +163,19 @@ export class ReportStreamParser {
 
   /** The part whose body is arriving now, or null between parts. */
   get open(): ReportTag | null {
-    if (SLIDE_REPLACE_OPEN.test(this.buf) && this.buf.startsWith("<slide")) return "slide";
+    const rep = SLIDE_ATTR_OPEN.exec(this.buf);
+    if (rep && rep.index === 0) return "slide";
     return PARTS.find((t) => this.buf.startsWith(`<${t}>`)) ?? null;
   }
 
-  /** 0-based slide index when the open tag is `<slide replace="N">`, else null. */
+  /** 0-based slide index when the open tag is `<slide replace="N">` (N >= 1), else null. */
   get openReplace(): number | null {
-    if (!this.buf.startsWith("<slide")) return null;
-    const m = SLIDE_REPLACE_OPEN.exec(this.buf);
-    return m && m.index === 0 ? Number(m[1]) - 1 : null;
+    const rep = SLIDE_ATTR_OPEN.exec(this.buf);
+    if (!rep || rep.index !== 0) return null;
+    const attr = SLIDE_REPLACE_ATTR.exec(rep[1].trim());
+    if (!attr) return null;
+    const n = Number(attr[1] ?? attr[2]);
+    return n >= 1 ? n - 1 : null;
   }
 
   end(): ReportEvent[] {

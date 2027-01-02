@@ -174,6 +174,8 @@ export function SlidesStudio(props: StudioProps) {
   const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
   const [turnError, setTurnError] = useState<Message | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const [mode, setMode] = useState<PreviewMode>("web");
   /** The slides that do not fit when presented, as the preview last measured them. */
   const [unfit, setUnfit] = useState<Unfit[]>([]);
@@ -264,12 +266,13 @@ export function SlidesStudio(props: StudioProps) {
     arrived.current = props.changedAt;
     const was = reportSlides(markdown);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft decides whether this answer is newer than what is known here
-    if (draft.arrived({ markdown: props.markdown, mark: props.mark, changedAt: props.changedAt })) {
+    const res = draft.arrived({ markdown: props.markdown, mark: props.mark, changedAt: props.changedAt });
+    if (res) {
       setData(props.data);
-      const is = reportSlides(props.markdown);
-      if (was.length && is.length && was.length !== is.length) {
+      if (res.merged) {
+        const is = reportSlides(res.markdown);
         const watching = selected !== null ? selected : panel === "text" ? 0 : null;
-        if (watching !== null && watching < was.length) {
+        if (watching !== null && watching < was.length && is.length) {
           const next = slideNow(was, is, watching);
           if (next !== null && next !== watching) {
             setSelected(next);
@@ -491,6 +494,8 @@ export function SlidesStudio(props: StudioProps) {
     let stored = false;
     let reply = "";
     let failure: Message | null = null;
+    const streamedSlides: string[] = [];
+    const streamedReplacements: SlideReplacement[] = [];
     try {
       const res = await fetch(`/api/slides/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
@@ -534,9 +539,13 @@ export function SlidesStudio(props: StudioProps) {
             setTurn((x) => x && { ...x, phase });
           } else if (ev.event === "saving") setTurn((x) => x && { ...x, phase: { kind: "saving" } });
           else if (ev.event === "data") setTurn((x) => x && { ...x, values: [...x.values, ...payload.values], charts: [...x.charts, ...payload.charts] });
-          else if (ev.event === "slide") setTurn((x) => x && (typeof payload.replace === "number"
-            ? { ...x, replacements: [...x.replacements, { index: payload.replace, markdown: payload.markdown }] }
-            : { ...x, slides: [...x.slides, payload.markdown] }));
+          else if (ev.event === "slide") {
+            if (typeof payload.replace === "number") streamedReplacements.push({ index: payload.replace, markdown: payload.markdown });
+            else streamedSlides.push(payload.markdown);
+            setTurn((x) => x && (typeof payload.replace === "number"
+              ? { ...x, replacements: [...x.replacements, { index: payload.replace, markdown: payload.markdown }] }
+              : { ...x, slides: [...x.slides, payload.markdown] }));
+          }
           else if (ev.event === "reply") { reply = payload.text; setTurn((x) => x && { ...x, reply }); }
           else if (ev.event === "stopped") {
             finished = true;
@@ -553,12 +562,23 @@ export function SlidesStudio(props: StudioProps) {
           } else if (ev.event === "done") {
             finished = true;
             turnStop.onTurnTerminal();
-            const added = addedSlideIndex(reportSlides(markdownRef.current), reportSlides(payload.markdown));
+            const was = reportSlides(markdownRef.current);
+            const is = reportSlides(payload.markdown);
+            const aiAdded = streamedReplacements.length > 0
+              ? streamedReplacements.some((r) => reportSlides(r.markdown).length > 1)
+              : streamedSlides.length === 0 || streamedSlides.length > was.length;
+            const added = aiAdded ? addedSlideIndex(was, is) : null;
             draft.replaced(payload.markdown, payload.mark, "ai");
             setData(payload.data);
             if (added !== null) {
               setSelected(added);
               setVisit((v) => v + 1);
+            } else {
+              const watching = selectedRef.current;
+              if (watching !== null && watching < was.length && is.length) {
+                const next = slideNow(was, is, watching);
+                if (next !== null && next !== watching) setSelected(next);
+              }
             }
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status

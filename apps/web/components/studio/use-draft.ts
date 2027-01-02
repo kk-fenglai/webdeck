@@ -258,11 +258,12 @@ export function useDraft(o: {
     hasUnsaved: () => unsaved.current !== null,
     mark: () => server.current.mark,
     changedAt: () => server.current.changedAt,
-    /** The page was read from the server again. An answer older than what is known here changes nothing; returns whether it was newer. */
-    arrived: (draft: SavedDraft): boolean => {
-      if (draft.changedAt <= server.current.changedAt) return false;
-      if (takeIn(draft) && unsaved.current !== null) void flush();
-      return true;
+    /** The page was read from the server again. An answer older than what is known here changes nothing; returns the resulting draft and whether it merged in (false when a conflict left the shown text unchanged). */
+    arrived: (draft: SavedDraft): { markdown: string; merged: boolean } | null => {
+      if (draft.changedAt <= server.current.changedAt) return null;
+      const merged = takeIn(draft);
+      if (merged && unsaved.current !== null) void flush();
+      return { markdown: now.current.text, merged };
     },
     /** The server replaced the draft at this studio's own request: an AI turn, an earlier version. */
     replaced: (text: string, mark: string, by: By) => {

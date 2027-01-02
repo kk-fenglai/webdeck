@@ -21,7 +21,7 @@ import type { SourceFile } from "./sources";
 import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
 import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
-import { completedTurns } from "./turn";
+import { completedTurns, reportSlides } from "./turn";
 import { TurnAborted } from "@/lib/pages/lock";
 import { msg, type Message } from "@/lib/i18n/errors";
 
@@ -81,6 +81,7 @@ export async function runTurn(o: {
   };
   const draft = newDraft();
   const markdown = deck.markdown;
+  const existingCount = reportSlides(markdown).length;
   const earlier = o.stored.filter((s) => s.role === "user").map((s) => s.content);
   const said = [...earlier, message];
   let knowledge = NO_CARDS;
@@ -157,6 +158,21 @@ export async function runTurn(o: {
     }
     if (signal.aborted) end = { kind: "aborted" };
     end ??= { kind: "failed", message: msg("ai.interrupted") };
+    // A single unnumbered <slide> on a multi-slide deck cannot be told from a forgotten replace="N";
+    // reject and retry rather than wiping the other slides.
+    if (end.kind === "complete" && draft.replacements.length === 0 && draft.slides.length === 1 && existingCount > 1 && (draft.lang === null || existingCount > 2)) {
+      draft.slides.length = 0;
+      draft.values.length = 0;
+      draft.charts.length = 0;
+      draft.rejected.length = 0;
+      draft.reply = "";
+      draft.lang = null;
+      end = {
+        kind: "rejected",
+        reason: msg("ai.badData"),
+        detail: `当前文稿有 ${existingCount} 页，只输出了 1 个不带页号的 <slide>。若要修改其中一页，请使用 <slide replace="N">（N 从 1 开始）；若要改写整份，请按顺序输出全部页面。`,
+      };
+    }
     await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
       usage, durationMs: Date.now() - started,
       status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : end.kind === "aborted" && signal.reason?.name === "TimeoutError" ? msg("timeout") : endReason(end),

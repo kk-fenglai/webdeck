@@ -10,10 +10,11 @@ import { db } from "./db";
 import { decks, members, orgs, users } from "./db/schema";
 import { reportUserMessage } from "./ai/slides";
 import { markOf } from "./slides/draft";
+import { mergeDrafts } from "./slides/merge-draft";
 import { runTurn, type TurnIo } from "./slides/run-turn";
 import { saveTurn } from "./slides/store";
 import { ReportStreamParser } from "./slides/stream";
-import { reportSlides } from "./slides/turn";
+import { addedSlideIndex, reportSlides } from "./slides/turn";
 import type { StreamEnd } from "./ai/slides";
 
 const [A, B, C] = ["# 封面\n\n第一页内容", "## 报价方案\n\n- 型号 A", "## 付款方式\n\n30% 预付"];
@@ -217,4 +218,250 @@ at("when a colleague inserts a slide before slide 1 while Advanced is open with 
 
   assert.equal(s.tab.slideBox().props.value, A, "Advanced box must stay on slide A instead of jumping to X");
   assert.equal(s.tab.preview().current, 1, "selection follows slide A to its new index 1");
+});
+
+// --- R2 Fixes: Source 1 (unnumbered <slide>, single-quoted replace, replace="0"/invalid attr) ---
+
+test("unnumbered single <slide> on a multi-slide deck never wipes the other slides or claims success", async () => {
+  const ten = Array.from({ length: 10 }, (_, i) => `## 第 ${i + 1} 页\n\n内容 ${i + 1}`);
+  const [org] = await db.select().from(orgs);
+  await db.delete(decks);
+  const [row] = await db.insert(decks).values({
+    id: "d-plain-10", orgId: "org", ownerId: "u1", kind: "slides", title: "十页", lang: "zh-CN", theme: "vault", markdown: deck(...ten), visibility: "org",
+  }).returning();
+
+  const replies: string[] = [];
+  const io: TurnIo = {
+    stream: async function* () {
+      yield "<slide>\n## 改好的第二页\n</slide><reply-lang>zh-CN</reply-lang><reply>改好了</reply>";
+      yield { stop: "complete", usage: { input_tokens: 50, output_tokens: 20 } } as StreamEnd;
+    },
+    save: saveTurn,
+    reply: async (r) => { replies.push(r.reply); },
+    log: async () => {},
+    whyNotStart: async () => null,
+    charge: async () => null,
+    cards: async () => [],
+  };
+  const outcome = await runTurn({
+    deck: row, org, userId: "u1", message: "这页改一下", slideIndex: 1, turnId: "m-plain",
+    uiLang: "zh", slides: ten, page: true, stored: [], data: { values: {}, charts: {} },
+    sources: [], mayAsk: true, signal: new AbortController().signal,
+  }, io);
+
+  assert.equal(outcome.status, "failed", "ambiguous unnumbered single <slide> must fail rather than wipe 9 slides");
+  assert.equal(replies.length, 0, "must not save a misleading success reply");
+  const [after] = await db.select().from(decks).where(eq(decks.id, "d-plain-10"));
+  assert.deepEqual(reportSlides(after.markdown), ten, "all 10 slides remain completely untouched");
+});
+
+test("unnumbered single <slide> triggers retry and succeeds when retry uses <slide replace=\"N\">", async () => {
+  const ten = Array.from({ length: 10 }, (_, i) => `## 第 ${i + 1} 页\n\n内容 ${i + 1}`);
+  const [org] = await db.select().from(orgs);
+  await db.delete(decks);
+  const [row] = await db.insert(decks).values({
+    id: "d-plain-retry", orgId: "org", ownerId: "u1", kind: "slides", title: "十页", lang: "zh-CN", theme: "vault", markdown: deck(...ten), visibility: "org",
+  }).returning();
+
+  let calls = 0;
+  const io: TurnIo = {
+    stream: async function* () {
+      calls++;
+      if (calls === 1) yield "<slide>\n## 改好的第二页\n</slide><reply-lang>zh-CN</reply-lang><reply>改好了</reply>";
+      else yield '<slide replace="2">\n## 改好的第二页\n</slide><reply-lang>zh-CN</reply-lang><reply>已更新第 2 页</reply>';
+      yield { stop: "complete", usage: { input_tokens: 50, output_tokens: 20 } } as StreamEnd;
+    },
+    save: saveTurn,
+    reply: async () => {},
+    log: async () => {},
+    whyNotStart: async () => null,
+    charge: async () => null,
+    cards: async () => [],
+  };
+  const outcome = await runTurn({
+    deck: row, org, userId: "u1", message: "这页改一下", slideIndex: 1, turnId: "m-plain-retry",
+    uiLang: "zh", slides: ten, page: true, stored: [], data: { values: {}, charts: {} },
+    sources: [], mayAsk: true, signal: new AbortController().signal,
+  }, io);
+
+  assert.equal(calls, 2);
+  assert.equal(outcome.status, "saved");
+  const [after] = await db.select().from(decks).where(eq(decks.id, "d-plain-retry"));
+  assert.deepEqual(reportSlides(after.markdown), ten.with(1, "## 改好的第二页"));
+});
+
+test("single-quoted replace='2' edits slide 2, while replace=\"0\" and invalid <slide> attributes fail without claiming success", async () => {
+  const parser = new ReportStreamParser();
+  const singleQuoteEvents = [
+    ...parser.push("<slide replace='2'>\n## 单引号更新\n</slide><reply-lang>zh-CN</reply-lang><reply>改好了</reply>"),
+    ...parser.end(),
+  ];
+  const sqSlide = singleQuoteEvents.find((e) => e.type === "slide");
+  assert.ok(sqSlide && sqSlide.type === "slide" && sqSlide.replace === 1, "single-quoted replace='2' maps to 0-based index 1");
+
+  const [org] = await db.select().from(orgs);
+  await db.delete(decks);
+  const [row] = await db.insert(decks).values({
+    id: "d-bad-attr", orgId: "org", ownerId: "u1", kind: "slides", title: "报价", lang: "zh-CN", theme: "vault", markdown: deck(A, B, C), visibility: "org",
+  }).returning();
+
+  for (const [label, chunk] of [
+    ['replace="0"', '<slide replace="0">\n## 第零页\n</slide><reply-lang>zh-CN</reply-lang><reply>改好了</reply>'],
+    ["invalid attr", '<slide page="2">\n## 未知属性\n</slide><reply-lang>zh-CN</reply-lang><reply>改好了</reply>'],
+  ] as const) {
+    const replies: string[] = [];
+    const io: TurnIo = {
+      stream: async function* () {
+        yield chunk;
+        yield { stop: "complete", usage: { input_tokens: 10, output_tokens: 10 } } as StreamEnd;
+      },
+      save: saveTurn,
+      reply: async (r) => { replies.push(r.reply); },
+      log: async () => {},
+      whyNotStart: async () => null,
+      charge: async () => null,
+      cards: async () => [],
+    };
+    const outcome = await runTurn({
+      deck: row, org, userId: "u1", message: "改一页", slideIndex: 1, turnId: `m-${label}`,
+      uiLang: "zh", slides: [A, B, C], page: true, stored: [], data: { values: {}, charts: {} },
+      sources: [], mayAsk: true, signal: new AbortController().signal,
+    }, io);
+    assert.equal(outcome.status, "failed", `${label} must fail rather than falsely report success`);
+    assert.equal(replies.length, 0, `${label} must not save a reply`);
+    const [after] = await db.select().from(decks).where(eq(decks.id, "d-bad-attr"));
+    assert.deepEqual(reportSlides(after.markdown), [A, B, C], `${label} leaves deck untouched`);
+  }
+});
+
+// --- R2 Fixes: Source 2a (mergeDrafts reorder conflicts A/B/C) ---
+
+test("mergeDrafts never drops or duplicates slides when one or both sides reorder (scenarios A, B, C)", () => {
+  const [S1, S2, S3, S4, S5] = ["# 封面", "## 背景", "## 方案", "## 规格对比", "## 单价"];
+  const base = deck(S1, S2, S3, S4, S5);
+
+  // Scenario A: I move S5 up, colleague edits S5 -> both preserved, 5 distinct slides
+  const mineA = deck(S1, S2, S3, S5, S4);
+  const theirsA = deck(S1, S2, S3, S4, "## 单价\n\n99 元");
+  const resA = mergeDrafts(base, mineA, theirsA);
+  assert.ok("merged" in resA, "pure reorder + text edit auto-merges without conflict");
+  if ("merged" in resA) {
+    assert.deepEqual(reportSlides(resA.merged), [S1, S2, S3, "## 单价\n\n99 元", S4]);
+  }
+  // Scenario A variant: I move S5 up AND edit S5, colleague edits S5 -> whole-deck conflict, neither choice loses or duplicates a slide
+  const mineA2 = deck(S1, S2, S3, "## 单价\n\n88 元", S4);
+  assert.deepEqual(mergeDrafts(base, mineA2, theirsA), { conflict: { slides: null } });
+  const pickTheirsA = mergeDrafts(base, mineA2, theirsA, "theirs");
+  assert.ok("merged" in pickTheirsA);
+  if ("merged" in pickTheirsA) assert.deepEqual(reportSlides(pickTheirsA.merged), [S1, S2, S3, S4, "## 单价\n\n99 元"]);
+
+  // Scenario B: both sides reorder differently -> whole-deck conflict, picking mine keeps all slides without dropping or duplicating
+  const mineB = deck(S2, S1, S3, S4, S5);
+  const theirsB = deck(S1, S3, S2, S4, S5);
+  assert.deepEqual(mergeDrafts(base, mineB, theirsB), { conflict: { slides: null } });
+  const pickMineB = mergeDrafts(base, mineB, theirsB, "mine");
+  assert.ok("merged" in pickMineB);
+  if ("merged" in pickMineB) assert.deepEqual(reportSlides(pickMineB.merged), [S2, S1, S3, S4, S5]);
+
+  // Scenario C: I edit S5, colleague swaps S4 and S5 -> both preserved, 5 distinct slides
+  const mineC = deck(S1, S2, S3, S4, "## 单价\n\n含税");
+  const theirsC = deck(S1, S2, S3, S5, S4);
+  const resC = mergeDrafts(base, mineC, theirsC);
+  assert.ok("merged" in resC, "text edit + colleague pure reorder auto-merges");
+  if ("merged" in resC) {
+    assert.deepEqual(reportSlides(resC.merged), [S1, S2, S3, "## 单价\n\n含税", S4]);
+  }
+});
+
+// --- R2 Fixes: Source 2b (unsaved words in Advanced + colleague inserts slide in front) ---
+
+at("unsaved words in Advanced stay on the same slide when a colleague inserts a slide in front and triggers conflict", async () => {
+  const five = [A, B, C, "## 四", "## 五"];
+  const s = await sits("zh", { markdown: deck(...five), search: "?tab=text" });
+  await s.tab.pick("付款方式");
+  const box = () => s.tab.slideBox().props.value as string;
+  assert.equal(box(), C);
+  const typeInBox = (value: string) => s.tab.does(() => (s.tab.slideBox().props.onChange as (e: object) => void)({
+    target: Object.assign(s.tab.slideBox(), { value, selectionStart: value.length, selectionEnd: value.length }),
+    nativeEvent: { inputType: "insertText", data: "x", isComposing: false },
+  }));
+  await typeInBox(C + "甲");
+  await s.colleague(deck("# 同事加的", ...five));
+  await s.tab.does(() => new Promise((r) => setTimeout(r, 1500)));
+  assert.equal(box(), C + "甲", "Advanced box must stay on slide C with unsaved words instead of jumping to slide 4");
+  assert.equal(s.tab.preview().current, 2, "selection stays at index 2 until conflict is resolved");
+});
+
+// --- R2 Fixes: Source 2c (addedSlideIndex & AI done jump + follow on delete/reorder) ---
+
+test("addedSlideIndex returns the newly added slide even when an earlier slide was also edited", () => {
+  const before = ["# 封面", "## 目录\n- 方案\n- 报价", "## 方案", "## 报价"];
+  const afterEditAndAppend = ["# 封面", "## 目录\n- 方案\n- 报价\n- 售后", "## 方案", "## 报价", "## 售后服务\n- 7x24 支持"];
+  assert.equal(addedSlideIndex(before, afterEditAndAppend), 4, "jumps to appended slide 5, not edited slide 2");
+
+  const afterEditAndInsertAdjacent = ["# 封面", "## 目录\n- 方案\n- 报价\n- 售后", "## 售后服务\n- 7x24 支持", "## 方案", "## 报价"];
+  assert.equal(addedSlideIndex(before, afterEditAndInsertAdjacent), 2, "distinguishes newly inserted slide from adjacent edited slide");
+});
+
+at("when AI edits the current slide while a colleague inserts a slide at the front, studio follows the edited slide instead of jumping to the colleague's slide", async () => {
+  const s = await sits("zh");
+  await s.tab.pick("报价方案"); // viewing slide 2 (index 1, B)
+  const X = "# 同事加的封面";
+  const B2 = "## 报价方案（AI 改后）\n\n- 型号 B";
+  const [org] = await db.select().from(orgs);
+  s.tab.answers.push(async () => {
+    // Colleague inserted X at index 0 while AI was editing slide 2 (B)
+    const [row] = await db.select().from(decks).where(eq(decks.id, "d1"));
+    await db.update(decks).set({ markdown: deck(X, A, B, C) }).where(eq(decks.id, "d1"));
+    const saved = await saveTurn({
+      deck: row, org, userId: "u1", instruction: "把这页改一下", slideIndex: 1,
+      slides: [], replacements: [{ index: 1, markdown: B2 }],
+      values: [], charts: [], reply: "已修改第 2 页。", lang: null, noticeLang: "zh", rejected: [], userText: "",
+    });
+    return {
+      events: [
+        { event: "turn", data: { messageId: "m-4b" } },
+        { event: "slide", data: { index: 1, replace: 1, markdown: B2 } },
+        { event: "reply", data: { text: "已修改第 2 页。" } },
+        { event: "done", data: { ...saved, mark: markOf(saved.markdown) } },
+      ],
+    };
+  });
+  await s.tab.type("把这页改一下");
+  await s.tab.send();
+  await s.tab.does(() => new Promise((r) => setTimeout(r, 200)));
+  assert.equal(await s.saved(), deck(X, A, B2, C));
+  assert.equal(s.tab.preview().current, 2, "canvas follows edited slide B2 to index 2 instead of jumping to colleague slide X at index 0");
+});
+
+at("when a colleague reorders slides or AI deletes an earlier slide, selection follows the same slide", async () => {
+  const s = await sits("zh");
+  await s.tab.pick("付款方式"); // viewing C at index 2
+  // Colleague reorders: [A, B, C] -> [C, A, B]
+  await s.colleague(deck(C, A, B));
+  assert.equal(s.tab.preview().current, 0, "selection follows C to index 0 after colleague reorder");
+
+  // Move to B (now at index 2), then AI deletes C (index 0) -> [A, B]
+  await s.tab.pick("报价方案"); // B at index 2
+  const [org] = await db.select().from(orgs);
+  s.tab.answers.push(async () => {
+    const [row] = await db.select().from(decks).where(eq(decks.id, "d1"));
+    const saved = await saveTurn({
+      deck: row, org, userId: "u1", instruction: "删掉付款方式", slideIndex: null,
+      slides: [A, B], values: [], charts: [], reply: "已删除。", lang: null, noticeLang: "zh", rejected: [], userText: "",
+    });
+    return {
+      events: [
+        { event: "turn", data: { messageId: "m-del" } },
+        { event: "slide", data: { index: 0, markdown: A } },
+        { event: "slide", data: { index: 1, markdown: B } },
+        { event: "reply", data: { text: "已删除。" } },
+        { event: "done", data: { ...saved, mark: markOf(saved.markdown) } },
+      ],
+    };
+  });
+  await s.tab.type("删掉付款方式");
+  await s.tab.send();
+  await s.tab.does(() => new Promise((r) => setTimeout(r, 200)));
+  assert.equal(s.tab.preview().current, 1, "selection follows B to index 1 after AI deletes earlier slide");
 });
