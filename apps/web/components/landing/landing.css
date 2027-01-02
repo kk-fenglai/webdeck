@@ -48,6 +48,7 @@ html[lang="zh-CN"] .landing .hero-copy p { line-height: 1.6; }
 .landing .hero-cta a { position: relative; display: block; padding: 11px 20px; border-radius: 999px; background: #111111; color: #ffffff; font-size: 13.5px; font-weight: 500; transition: transform .3s; }
 .landing .hero-cta:hover::before { bottom: -9px; filter: blur(12px); opacity: 1; }
 .landing .hero-cta:hover a { transform: translateY(-1px); }
+.landing .hero-copy .hero-free { margin-top: 14px; font-size: 13px; color: var(--sub); }
 .landing .hero-facts { position: absolute; z-index: 3; bottom: clamp(28px, 6vh, 64px); width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(26px, 4.6vw, 66px); padding: 0 16px; color: #8d8d8d; font-size: clamp(14px, 1.18vw, 17px); font-weight: 500; letter-spacing: -.01em; }
 .landing .hero-facts span { display: flex; align-items: center; gap: 7px; }
 @media (max-width: 760px) {

@@ -14,6 +14,7 @@ export const LANDING: Record<string, string> = {
   "一个链接发出。": "Sent as one link.",
   "外贸方案和部门汇报做成网页，手机三秒打开，每一页谁看了多久都有记录。": "Proposals and reports as web pages. They open on a phone in three seconds, and you see who read each page.",
   "免费开始": "Start free",
+  "目前免费，不用绑卡。": "Free for now. No card needed.",
   "进入工作台": "Open workspace",
   "产品特点": "Product facts",
   "手机 3 秒打开": "Opens in 3 sec on a phone",
