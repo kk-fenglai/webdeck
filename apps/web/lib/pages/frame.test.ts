@@ -699,3 +699,27 @@ test("pageDocument does not double-escape HTML entities inside [[待补充：…
   assert.ok(out.includes(`<span class="wd-todo">待补充：&quot;报价&quot;&nbsp;单</span>`), "preserves &quot; and &nbsp;");
   assert.doesNotMatch(out, /&amp;(?:amp|quot|nbsp);/, "must not contain double-escaped entities");
 });
+
+test("pageDocument never injects <span> inside <svg>, <math>, <option>, or raw-text/plaintext elements", () => {
+  const svg = `<svg viewBox="0 0 320 180"><rect width="50" height="60"/><text>[[待补充：二季度]]</text><text>110</text></svg>`;
+  const math = `<math><mi>[[待补充：系数]]</mi><mo>+</mo><mn>1</mn></math>`;
+  const selectClosed = `<select><option>[[待补充：城市]]</option><option>北京</option></select>`;
+  const selectUnclosed = `<select><option>[[待补充：部门]]<option>研发</select>`;
+  const rawElems = [
+    `<noscript>[[待补充：启用脚本]]</noscript>`,
+    `<iframe>[[待补充：回退文案]]</iframe>`,
+    `<noembed>[[待补充：无插件]]</noembed>`,
+    `<noframes>[[待补充：无框架]]</noframes>`,
+  ].join("");
+  const out = doc(`<!doctype html><html><body>${svg}${math}${selectClosed}${selectUnclosed}${rawElems}<p>[[待补充：正文]]</p></body></html>`);
+  assert.ok(out.includes(svg), "svg content stays untouched so browser never breaks out of SVG");
+  assert.ok(out.includes(math), "math content stays untouched");
+  assert.ok(out.includes(selectClosed), "closed option content stays untouched");
+  assert.ok(out.includes(selectUnclosed), "unclosed option content stays untouched without leaking skip state past </select>");
+  assert.ok(out.includes(rawElems), "noscript/iframe/noembed/noframes stay untouched");
+  assert.ok(out.includes(`<span class="wd-todo">待补充：正文</span>`), "normal body text after skipped elements still gets badge");
+
+  const withPlaintext = doc(`<!doctype html><html><body><p>[[待补充：前面]]</p><plaintext>[[待补充：后面]]</plaintext><p>[[待补充：仍在plaintext中]]</p></body></html>`);
+  assert.ok(withPlaintext.includes(`<span class="wd-todo">待补充：前面</span>`), "text before <plaintext> gets badge");
+  assert.ok(withPlaintext.includes(`<plaintext>[[待补充：后面]]</plaintext><p>[[待补充：仍在plaintext中]]</p>`), "everything after <plaintext> stays untouched");
+});

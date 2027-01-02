@@ -55,13 +55,16 @@ const TODO_CSS = "<style>.wd-todo{background:#fff3bf;color:#000;border-bottom:2p
 // theme-lint:on
 
 const EMPTY_BRACES = /\{\{\s*\}\}/g;
-const RAW_SKIP_TAG = /^(script|style|textarea|title|xmp)$/i;
-const NESTED_SKIP_TAG = /^(pre|code)$/i;
+const RAW_SKIP_TAG = /^(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)$/i;
+const NESTED_SKIP_TAG = /^(pre|code|svg|math|option)$/i;
+const OPTION_END_OPEN = /^(option|optgroup|hr)$/i;
+const OPTION_END_CLOSE = /^(select|datalist|optgroup)$/i;
 
 /**
  * Renders [[待补充：…]] as yellow badges (matching slides) and strips stray empty `{{}}` in visible text.
- * Uses `tagEnd` so `>` inside quoted attribute values never ends a tag, skips comments and raw/code elements,
- * and preserves existing HTML character references inside [[待补充：…]] without double-escaping. Linear in input length.
+ * Uses `tagEnd` so `>` inside quoted attribute values never ends a tag, skips comments, raw-text/plaintext elements,
+ * foreign content (<svg>, <math>), <option>, and code elements, and preserves existing HTML character references inside
+ * [[待补充：…]] without double-escaping. Linear in input length.
  */
 function polishPageText(html: string): { html: string; hasTodo: boolean } {
   if (!html.includes("[[") && !html.includes("{{")) return { html, hasTodo: false };
@@ -79,13 +82,13 @@ function polishPageText(html: string): { html: string; hasTodo: boolean } {
   let out = "";
   let textStart = 0;
   let i = 0;
-  let skipDepth = 0;
+  const skipStack: string[] = [];
   const n = html.length;
 
   const flushText = (end: number) => {
     if (end <= textStart) return;
     const chunk = html.slice(textStart, end);
-    out += skipDepth > 0 ? chunk : transformText(chunk);
+    out += skipStack.length > 0 ? chunk : transformText(chunk);
   };
 
   while (i < n) {
@@ -117,7 +120,13 @@ function polishPageText(html: string): { html: string; hasTodo: boolean } {
       const gt = html.indexOf(">", lt + nameMatch[0].length);
       const end = gt < 0 ? n : gt + 1;
       out += html.slice(lt, end);
-      if (NESTED_SKIP_TAG.test(nameMatch[1]) && skipDepth > 0) skipDepth--;
+      const lower = nameMatch[1].toLowerCase();
+      if (skipStack.at(-1) === "option" && OPTION_END_CLOSE.test(lower)) {
+        skipStack.pop();
+      } else if (NESTED_SKIP_TAG.test(lower)) {
+        const idx = skipStack.lastIndexOf(lower);
+        if (idx >= 0) skipStack.length = idx;
+      }
       i = textStart = end;
       continue;
     }
@@ -148,9 +157,18 @@ function polishPageText(html: string): { html: string; hasTodo: boolean } {
     const tag = html.slice(lt, end);
     out += tag;
     const tagName = openMatch[1];
+    const lower = tagName.toLowerCase();
     const selfClosing = tag.endsWith("/>");
 
-    if (!selfClosing && RAW_SKIP_TAG.test(tagName)) {
+    if (skipStack.at(-1) === "option" && OPTION_END_OPEN.test(lower)) {
+      skipStack.pop();
+    }
+
+    if (!selfClosing && RAW_SKIP_TAG.test(lower)) {
+      if (lower === "plaintext") {
+        out += html.slice(end);
+        break;
+      }
       const close = new RegExp(`</${tagName}(?=[\\s/>])`, "gi");
       close.lastIndex = end;
       const cm = close.exec(html);
@@ -165,7 +183,7 @@ function polishPageText(html: string): { html: string; hasTodo: boolean } {
       continue;
     }
 
-    if (!selfClosing && NESTED_SKIP_TAG.test(tagName)) skipDepth++;
+    if (!selfClosing && NESTED_SKIP_TAG.test(lower)) skipStack.push(lower);
     i = textStart = end;
   }
 

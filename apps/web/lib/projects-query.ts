@@ -61,19 +61,32 @@ export async function withOpens(cards: ProjectCard[]): Promise<ProjectCard[]> {
       orgName: orgs.name, orgBrand: orgs.brand,
       liveVersionId: publications.versionId,
       liveData: deckVersions.data, liveSlideTitles: deckVersions.slideTitles,
-      // Compare markdown/HTML in SQL and extract only head metadata so full HTML/markdown (~4 MB for 60 projects) is never transferred.
-      markdownDiff: sql<boolean>`${decks.markdown} IS DISTINCT FROM ${deckVersions.markdown}`,
-      pageHtmlDiff: sql<boolean>`coalesce(${currentVersion.html}, '') IS DISTINCT FROM ${deckVersions.html}`,
-      liveHtmlTag: sql<string | null>`substring(${deckVersions.html} from '<html[^>]*>')`,
-      liveTitleTag: sql<string | null>`substring(${deckVersions.html} from '(?i)<title[^>]*>[^<]*</title>')`,
-      liveOgDesc: sql<string | null>`substring(${deckVersions.html} from '<meta property="og:description" content="[^"]*">')`,
-      liveOgSite: sql<string | null>`substring(${deckVersions.html} from '<meta property="og:site_name" content="[^"]*">')`,
+      // Compare markdown/HTML only when needed, and read only the head prefix instead of running regexes over full HTML.
+      markdownDiff: sql<boolean>`CASE WHEN ${decks.kind} = 'slides' THEN ${decks.markdown} IS DISTINCT FROM ${deckVersions.markdown} ELSE false END`,
+      pageHtmlDiff: sql<boolean>`CASE WHEN ${decks.kind} = 'page' AND ${decks.currentVersionId} IS DISTINCT FROM ${publications.versionId} THEN coalesce(${currentVersion.html}, '') IS DISTINCT FROM ${deckVersions.html} ELSE false END`,
+      liveHead: sql<string | null>`CASE
+        WHEN ${decks.kind} = 'slides' THEN
+          CASE
+            WHEN strpos(left(${deckVersions.html}, 8192), '<style>') > 0
+              THEN left(${deckVersions.html}, strpos(left(${deckVersions.html}, 8192), '<style>') - 1) || '</head>'
+            WHEN strpos(left(${deckVersions.html}, 8192), '</head>') > 0
+              THEN left(${deckVersions.html}, strpos(left(${deckVersions.html}, 8192), '</head>') + 6)
+            ELSE ${deckVersions.html}
+          END
+        WHEN ${deckVersions.slideTitles}->>1 IS NULL AND (${deckVersions.slideTitles}->>0) IS DISTINCT FROM ${decks.title} THEN
+          substring(${deckVersions.html} from '(?i)<title\\y[^>]*>.*?</title>')
+        ELSE NULL
+      END`,
     })
       .from(publications)
       .innerJoin(decks, eq(decks.id, publications.deckId))
       .innerJoin(orgs, eq(orgs.id, decks.orgId))
       .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId))
-      .leftJoin(currentVersion, eq(currentVersion.id, decks.currentVersionId))
+      .leftJoin(currentVersion, and(
+        eq(currentVersion.id, decks.currentVersionId),
+        eq(decks.kind, "page"),
+        sql`${decks.currentVersionId} IS DISTINCT FROM ${publications.versionId}`,
+      ))
       .where(inArray(publications.deckId, ids)),
     slideIds.length
       ? db.select({ deckId: deckValues.deckId, key: deckValues.key, data: deckValues.data }).from(deckValues).where(inArray(deckValues.deckId, slideIds))
@@ -91,13 +104,12 @@ export async function withOpens(cards: ProjectCard[]): Promise<ProjectCard[]> {
   for (const r of liveRows) {
     const company = senderOf({ name: r.orgName, brand: r.orgBrand }) ?? "Allpage";
     if (r.kind === "slides") {
-      const liveHead = [r.liveHtmlTag, r.liveTitleTag, r.liveOgDesc, r.liveOgSite, "</head>"].filter(Boolean).join("");
       outdated.set(r.deckId, hasUnpublishedChanges(
         { kind: "slides", title: r.title, theme: r.theme, customerName: r.customerName, company, brand: r.orgBrand, markdown: "", data: dataByDeck.get(r.deckId) ?? { values: {}, charts: {} } },
-        { versionId: r.liveVersionId, markdown: r.markdownDiff ? "\0" : "", html: liveHead, data: r.liveData },
+        { versionId: r.liveVersionId, markdown: r.markdownDiff ? "\0" : "", html: r.liveHead ?? "", data: r.liveData },
       ));
     } else {
-      const liveTitle = publishedTitle({ kind: "page", html: r.liveTitleTag ?? "", slideTitles: r.liveSlideTitles }, r.title);
+      const liveTitle = publishedTitle({ kind: "page", html: r.liveHead ?? "", slideTitles: r.liveSlideTitles }, r.title);
       const liveCompany = publishedCompany({ kind: "page", html: "", slideTitles: r.liveSlideTitles }, company);
       outdated.set(r.deckId, hasUnpublishedChanges(
         { kind: "page", title: r.title, html: "", company },
