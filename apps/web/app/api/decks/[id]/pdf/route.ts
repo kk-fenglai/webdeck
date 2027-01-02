@@ -14,7 +14,7 @@ import { logFailure } from "@/lib/errors";
 import { msg, type Refused } from "@/lib/i18n/errors";
 import { deadline, PDF_BUDGET_MS } from "@/lib/time-budget";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
 /**

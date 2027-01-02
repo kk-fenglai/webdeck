@@ -25,7 +25,8 @@ const defaultIo: SlideImageIo = {
   },
   async readObject(key, signal) {
     const { getObject } = await import("@/lib/storage");
-    return getObject(key, signal);
+    const got = await getObject(key, signal);
+    return got ? { data: got.data, mime: got.mime ?? null } : null;
   },
 };
 
@@ -67,7 +68,7 @@ export async function inlineDeckImages(
   const ids = allImageIds(html);
   if (!ids.length) return o.stripNotes ? withoutImageNotes(html) : html;
   const rows = await io.ownedImages(deckId, ids);
-  const entries = await Promise.all(rows.map(async (r) => {
+  const entries = await Promise.all(rows.map(async (r): Promise<readonly [string, string] | null> => {
     const obj = await io.readObject(r.key, o.signal);
     const mime = rasterMime(r.mime) ?? rasterMime(obj?.mime);
     if (!obj || !mime) return null;

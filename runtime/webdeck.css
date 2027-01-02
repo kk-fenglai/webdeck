@@ -58,7 +58,8 @@ html.wd-measuring .slide > pre { flex-shrink: 0; }
 .slide table { border-collapse: collapse; font-size: 24px; width: 100%; }
 .slide th, .slide td { text-align: start; padding: 12px 16px; border-bottom: 1px solid color-mix(in srgb, var(--wd-fg) 15%, transparent); }
 .slide th { color: var(--wd-muted); font-weight: 600; }
-.slide img { max-width: 100%; max-height: 520px; width: auto; height: auto; object-fit: contain; align-self: flex-start; border-radius: 12px; }
+.slide img { max-width: 100%; border-radius: 12px; }
+.slide img[data-wd-img] { max-height: 520px; width: auto; height: auto; object-fit: contain; align-self: flex-start; }
 
 /* layouts */
 .slide.cover { justify-content: center; }
