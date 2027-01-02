@@ -51,6 +51,9 @@ class Node {
   contains(n: unknown) { return this.all().includes(n as Node); }
   scrollIntoView() {}
   setSelectionRange() {}
+  /** What stands in a field that React only gives its first text. */
+  value = "";
+  blur() {}
   focus() { (this.ownerDocument as { activeElement: unknown }).activeElement = this; }
   querySelector() { return null; }
   querySelectorAll() { return []; }
@@ -65,7 +68,14 @@ const textNode = (text: string, doc: unknown) => Object.assign(new Node("#text",
 
 const store = () => {
   const items = new Map<string, string>();
-  return { items, getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v), removeItem: (k: string) => void items.delete(k) };
+  return {
+    items,
+    get length() { return items.size; },
+    key: (i: number) => [...items.keys()][i] ?? null,
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => void items.set(k, v),
+    removeItem: (k: string) => void items.delete(k),
+  };
 };
 
 /** What the server has of the project; a test changes it as a colleague, or a turn, would. */
@@ -95,7 +105,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const history = { get length() { return entries.length; }, state: null, replaceState: (_: unknown, __: string, href?: string) => { if (href !== undefined) go(searchOf(href)); } };
   const denied = () => { throw new DOMException("denied", "SecurityError"); };
   const globals: Record<string, unknown> = {
-    IS_REACT_ACT_ENVIRONMENT: true, document: doc, location, history,
+    IS_REACT_ACT_ENVIRONMENT: true, document: doc, location, history, screen: { width: 1366, height: 768 },
     ResizeObserver: class { observe() {} disconnect() {} }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
     // everything a page's window shares with this process, such as timers and encodeURIComponent, is found further up
     window: Object.assign(Object.create(globalThis), { document: doc, location, history, innerWidth: 1366, HTMLIFrameElement: class {},

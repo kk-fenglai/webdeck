@@ -12,12 +12,13 @@ import { htmlLang, pageText } from "@/lib/content-lang";
 import { ConnectorError } from "@/lib/connector/content";
 import { createPage as saveFinished } from "@/lib/connector/pages";
 import { pageLang } from "@/lib/first-turn";
-import { createPageVersion, revokePublication } from "@/lib/publish";
+import { createPageVersion, revokePublication, savePageText } from "@/lib/publish";
 import { finishedPageProblem, IMPORTED } from "@/lib/pages/finished";
 import { documentTitle } from "@/lib/public-html";
 import { translate } from "@/lib/i18n/core";
 import { getLang } from "@/lib/i18n/server";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
+import type { Change } from "@/lib/pages/version-id";
 import { requireLevel } from "@/lib/slides/permissions";
 import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
@@ -154,6 +155,15 @@ export async function deletePage(deckId: string): Promise<ActionResult<null>> {
     redirect("/home");
   }
   return result;
+}
+
+/** Changes words of the page by hand: `run` counts them in the version `base`, where they read `was`. No AI has a part in it, and nothing is charged. */
+export async function editPageText(deckId: string, change: Change): Promise<ActionResult<{ versionId: string; mark: string }>> {
+  return attempt(async () => {
+    const { m } = await page(deckId, "edit");
+    const { versionId, mark } = await savePageText(deckId, m.user.id, { base: String(change.base), run: Number(change.run), was: String(change.was), text: String(change.text) });
+    return { versionId, mark };
+  });
 }
 
 /**

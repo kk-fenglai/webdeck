@@ -16,7 +16,10 @@ import { documentTitle, publicHtml, publishedTitle, shareDescription, themeOf, w
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { isTranslationOf } from "@/lib/slides/translations";
 import { markOf, nextVersion, writeDraft, type KeptNote, type ReplacedNote } from "@/lib/slides/draft";
-import { TurnAborted } from "@/lib/pages/lock";
+import { BY_HAND, MAX_PAGE_CHARS } from "@/lib/pages/finished";
+import { busyMessage, lockHolderName, lockState, TurnAborted } from "@/lib/pages/lock";
+import { htmlMark, replaceRun } from "@/lib/pages/text-runs";
+import { versionAfter, type Change } from "@/lib/pages/version-id";
 import { msg } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
@@ -121,6 +124,53 @@ export async function currentPageVersion(deckId: string): Promise<{ versionId: s
   return row ?? null;
 }
 
+/** Writes a free page's version and points the page at it. The deck row must be locked. */
+async function addPageVersion(tx: Tx, deck: Deck, v: { id?: string; version: number; html: string; title: string; note: string; userId: string; lang?: string | null; createdAt?: Date; unlock?: boolean }) {
+  const [row] = await tx.insert(deckVersions).values({
+    id: v.id, deckId: deck.id, version: v.version, markdown: "", html: v.html, slides: 1, slideTitles: [v.title], note: v.note.slice(0, 200), createdBy: v.userId, createdAt: v.createdAt,
+  }).returning();
+  await tx.update(decks).set({
+    currentVersionId: row.id,
+    lang: v.lang ?? contentLang(pageText(v.html), deck.lang),
+    updatedAt: new Date(),
+    ...(v.unlock ? { lockedBy: null, lockedUntil: null } : {}),
+  }).where(eq(decks.id, deck.id));
+  return { versionId: row.id, version: v.version };
+}
+
+/** Changes made by hand one after another are one version for this long, counted from the first. */
+const BY_HAND_MS = 30 * 60_000;
+
+/**
+ * Changes one run of a free page's words by hand (replaceRun), at `base`, the version the person saw. Everything is
+ * looked at with the deck row locked: an AI turn takes its lock in that row, and publishing locks it as well.
+ * A version never changes, so this one is new too; it takes the place, the number and the time of the one before when that
+ * came from the same person changing words just before and no reader got it. Its id is its own (versionAfter).
+ */
+export async function savePageText(deckId: string, userId: string, change: Change): Promise<{ versionId: string; version: number; mark: string }> {
+  return withTransaction(async (tx) => {
+    const [deck] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
+    if (!deck) throw new UserError(msg("page.missing"));
+    const now = new Date();
+    if (lockState(deck, userId, now) !== "free") throw new UserError(busyMessage(await lockHolderName(deckId, userId, now, tx)));
+    const [last] = deck.currentVersionId === change.base ? await tx.select().from(deckVersions).where(eq(deckVersions.id, change.base)).limit(1) : [];
+    if (!last) throw new UserError(msg("page.stale"));
+    const made = replaceRun(last.html, change.run, change.was, change.text);
+    if ("refused" in made) throw new UserError(msg(made.refused === "empty" ? "text.empty" : "text.changed"));
+    if (made.html.length > MAX_PAGE_CHARS) throw new UserError(msg("html.long", { max: MAX_PAGE_CHARS }));
+    // publishing records a second title (versionToPublish), which stays when the link moves on
+    const published = last.slideTitles.length > 1;
+    const goesOn = last.note === BY_HAND && last.createdBy === userId && !published && now.getTime() - last.createdAt.getTime() < BY_HAND_MS;
+    if (goesOn) await tx.delete(deckVersions).where(eq(deckVersions.id, last.id));
+    const mark = htmlMark(made.html);
+    const saved = await addPageVersion(tx, deck, {
+      id: versionAfter(change, mark), version: goesOn ? last.version : await nextVersion(tx, deckId), createdAt: goesOn ? last.createdAt : undefined,
+      html: made.html, title: deck.title, note: BY_HAND, userId,
+    });
+    return { ...saved, mark };
+  });
+}
+
 /**
  * Saves a free page's HTML source as its next version, with the assistant's reply and its notices when there is one, in one transaction.
  * The deck row is locked first, so two saves cannot take the same version number, and the save fails with page.stale
@@ -135,18 +185,10 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
     if (fresh.currentVersionId !== base) throw new UserError(msg("page.stale"));
     const title = await followOwnTitle(tx, fresh, documentTitle(html));
     const version = await nextVersion(tx, deck.id);
-    const [row] = await tx.insert(deckVersions).values({
-      deckId: deck.id, version, markdown: "", html, slides: 1, slideTitles: [title], note: note.slice(0, 200), createdBy: userId,
-    }).returning();
-    await tx.update(decks).set({
-      currentVersionId: row.id,
-      lang: lang ?? contentLang(pageText(html), fresh.lang),
-      updatedAt: new Date(),
-      ...(lock ? { lockedBy: null, lockedUntil: null } : {}),
-    }).where(eq(decks.id, deck.id));
+    const saved = await addPageVersion(tx, fresh, { version, html, title, note, userId, lang, unlock: !!lock });
     if (reply) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply.text, notices: reply.notices.length ? reply.notices : null });
     await pay?.(tx);
-    return { saved: { versionId: row.id, version }, renamed: title !== fresh.title };
+    return { saved, renamed: title !== fresh.title };
   });
   if (renamed) showNewName();
   await recordEdit(userId, deck.id);

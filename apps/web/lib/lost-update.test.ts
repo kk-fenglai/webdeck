@@ -437,6 +437,7 @@ const WRITERS: Record<string, Record<string, How>> = {
   },
   "app/(admin)/pages/actions.ts": {
     startPage: { safe: own }, importPage: { safe: own }, revokePageLink: { safe: one }, deletePage: { safe: removes },
+    editPageText: { safe: "refuses a version that is not current and words that read differently by now (pages/save-page-text.test.ts)" },
     restorePageVersion: { safe: "a free page changes only by new versions, so what was replaced is in the list" },
     publishPage: { form: "publish settings of a free page" },
     updatePageInfo: { form: "page info" },

@@ -194,8 +194,8 @@ export async function stopLock(deckId: string, userId: string, token: Date, o: {
  * The display name of whoever holds the lock now, other than `except`; null when it is free, held by `except`, or the
  * holder has no name. Never an id or an email.
  */
-export async function lockHolderName(deckId: string, except?: string, now: Date = new Date()): Promise<string | null> {
-  const db = await getDb();
+export async function lockHolderName(deckId: string, except?: string, now: Date = new Date(), exec?: DbExecutor): Promise<string | null> {
+  const db = exec ?? await getDb();
   const [row] = await db
     .select({ name: users.name })
     .from(decks)
