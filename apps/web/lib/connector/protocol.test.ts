@@ -106,6 +106,15 @@ test("every tool and the server instructions say how slides and a Free page diff
   assert.match(described("update_page").description, /For a Free page, give the whole new HTML document in "html"/);
   assert.match(INSTRUCTIONS, /Free page \(kind "page"\): one free-scrolling HTML web page/);
   assert.match(INSTRUCTIONS, /Writing a Free page/);
+  for (const inst of [INSTRUCTIONS, SIGNED_IN_INSTRUCTIONS]) {
+    assert.match(inst, /wd:store:get/);
+    assert.match(inst, /wd:store:set/);
+    assert.match(inst, /wd:store:done/);
+    assert.match(inst, /20,000/);
+    assert.match(inst, /before the initial get reply/i);
+    assert.match(inst, /preserve unknown IDs/i);
+    assert.match(inst, /add it only when asked/i);
+  }
 });
 
 test("delete_page takes one id and is to be called only when the user asks", async () => {

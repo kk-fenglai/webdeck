@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { frameWrapper, pageCsp, pageDocument, pageHeaders, wrapperCsp } from "./frame";
+import { frameWrapper, pageCsp, pageDocument, pageHeaders, previewStoreKey, wrapperCsp } from "./frame";
 
 const url = (id: string) => `https://app.test/img/${id}?sig=1`;
 /** Stored images: every id gets a URL; ids starting with "a" were drawn by the image model. */
@@ -265,8 +265,8 @@ test("the sheets of paper the page asks for are taken only as whole numbers with
 
 /** A reader's browser: one storage that outlives page loads. `load` opens a page's link in it and returns a way to post from its frame. */
 function browser(storage: { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void } | null) {
-  return (storeKey: string | undefined) => {
-    const script = lastScript(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", storeKey }));
+  return (storeKey: string | undefined, storeScope?: "page" | "preview") => {
+    const script = lastScript(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", storeKey, ...(storeScope ? { storeScope } : {}) }));
     const replies: unknown[] = [], frame = { contentWindow: { postMessage: (m: unknown) => { replies.push(JSON.parse(JSON.stringify(m))); } } };
     let onMessage: (e: unknown) => void = () => {};
     const window = { document: { getElementById: () => frame }, addEventListener: (_: string, f: typeof onMessage) => { onMessage = f; }, JSON, Object, Array, isFinite };
@@ -319,16 +319,104 @@ test("a browser that keeps nothing, or no more, is reported to the page", () => 
   assert.deepEqual(full(set("four")), refused("unavailable"));
 });
 
-test("the studio preview keeps nothing", () => {
+test("an unkeyed wrapper (such as a cover thumbnail) keeps nothing", () => {
   const storage = memory(), say = browser(storage)(undefined);
   assert.deepEqual(say(GET), refused("preview"));
   assert.deepEqual(say(set("x")), refused("preview"));
   assert.equal(storage.kept.size, 0);
 });
 
+test("studio preview keeps progress per user and project, separate from public pages, and ignores forged keys or other windows", () => {
+  const storage = memory(), open = browser(storage);
+  const u1d1 = () => open(previewStoreKey("u1", "d1"), "preview");
+  const u2d1 = () => open(previewStoreKey("u2", "d1"), "preview");
+  const u1d2 = () => open(previewStoreKey("u1", "d2"), "preview");
+  const pubD1 = () => open("d1");
+
+  // Save in studio preview, reload, and read back
+  assert.deepEqual(u1d1()(set('{"q1":"a","q2":"b"}')), kept('{"q1":"a","q2":"b"}'));
+  assert.deepEqual(u1d1()(GET), kept('{"q1":"a","q2":"b"}'));
+
+  // Different user, different project, and public page cannot see u1/d1 preview progress
+  assert.deepEqual(u2d1()(GET), kept(""));
+  assert.deepEqual(u1d2()(GET), kept(""));
+  assert.deepEqual(pubD1()(GET), kept(""));
+
+  // Public page progress stays separate from studio preview
+  assert.deepEqual(pubD1()(set('{"q1":"public"}')), kept('{"q1":"public"}'));
+  assert.deepEqual(u1d1()(GET), kept('{"q1":"a","q2":"b"}'));
+  assert.deepEqual(pubD1()(GET), kept('{"q1":"public"}'));
+
+  // Forged keys/scopes and messages from other windows are ignored
+  assert.deepEqual(u2d1()({ ...GET, key: "wd:preview:u1:d1", storeKey: previewStoreKey("u1", "d1"), storeScope: "page" }), kept(""));
+  assert.equal(u1d1()(set("tampered"), {}), undefined);
+  assert.equal(u1d1()(GET, null), undefined);
+  assert.deepEqual(u1d1()(GET), kept('{"q1":"a","q2":"b"}'));
+
+  // Delimiters in userId/deckId cannot collide across (user, project) pairs
+  assert.notEqual(previewStoreKey("a:b", "c"), previewStoreKey("a", "b:c"));
+
+  // Browser blocking storage reports unavailable without breaking
+  const blocked = browser(null)(previewStoreKey("u1", "d1"), "preview");
+  assert.deepEqual(blocked(GET), refused("unavailable"));
+  assert.deepEqual(blocked(set('{"q1":"a"}')), refused("unavailable"));
+});
+
+test("switching between new and old versions preserves unknown IDs, and early clicks merge with loaded state", () => {
+  const storage = memory(), open = browser(storage);
+  const key = previewStoreKey("u1", "d1");
+
+  // Simulates a progress-saving page script following the prompt protocol:
+  // waits for initial get before set, merges early clicks, and preserves unknown IDs when saving.
+  function runPage(knownIds: string[]) {
+    const post = open(key, "preview");
+    let loaded = false;
+    let raw: Record<string, string> = {};
+    const pending: Record<string, string> = {};
+    const reply = post(GET) as { ok: boolean; value?: string };
+    return {
+      click(id: string, ans: string) {
+        if (!loaded) { pending[id] = ans; return; }
+        raw[id] = ans;
+        post(set(JSON.stringify(raw)));
+      },
+      finishLoad() {
+        loaded = true;
+        if (reply.ok && reply.value) {
+          try { const parsed = JSON.parse(reply.value); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) raw = parsed; } catch {}
+        }
+        if (Object.keys(pending).length > 0) {
+          Object.assign(raw, pending);
+          post(set(JSON.stringify(raw)));
+        }
+      },
+      visible: () => Object.fromEntries(knownIds.filter((id) => id in raw).map((id) => [id, raw[id]])),
+    };
+  }
+
+  // New version answers q1 and q2
+  const v2a = runPage(["q1", "q2"]);
+  v2a.finishLoad();
+  v2a.click("q1", "A");
+  v2a.click("q2", "B");
+
+  // Old version only knows q1 and q_old; user clicks q_old before get reply arrives
+  const v1 = runPage(["q1", "q_old"]);
+  v1.click("q_old", "C");
+  v1.finishLoad();
+  assert.deepEqual(v1.visible(), { q1: "A", q_old: "C" });
+
+  // Return to new version: q1 and q2 are still intact
+  const v2b = runPage(["q1", "q2"]);
+  v2b.finishLoad();
+  assert.deepEqual(v2b.visible(), { q1: "A", q2: "B" });
+});
+
 test("the store key cannot close the wrapper's script", () => {
   const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", storeKey: "</script><script>alert(1)//" });
   assert.equal((out.match(/<\/script>/g) ?? []).length, 2);
+  const previewOut = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", storeKey: previewStoreKey("</script><script>alert(1)//", "d1"), storeScope: "preview" });
+  assert.equal((previewOut.match(/<\/script>/g) ?? []).length, 2);
 });
 
 /** Runs the wrapper script with a controllable clock, visibility, pageshow, frame load, ping/pong, and reload spy. */

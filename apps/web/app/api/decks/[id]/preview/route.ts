@@ -6,7 +6,7 @@ import { requireProject } from "@/lib/tenant";
 import { draftForReaders } from "@/lib/publish";
 import { framingPage, htmlDownload, slidesResponse } from "@/lib/html-response";
 import { pageDocUrl } from "@/lib/pages/doc";
-import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
+import { frameWrapper, previewStoreKey, wrapperCsp } from "@/lib/pages/frame";
 import { accessFor, requireLevel } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { protectHtml } from "@/lib/slides/sharing";
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
     if (!deck.currentVersionId) return NextResponse.json({ error: "no content" }, { status: 404 });
     const src = await pageDocUrl(deck.currentVersionId, true, PREVIEW_DOC_TTL, undefined, await getLang());
-    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src, ttlMs: PREVIEW_DOC_TTL }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
+    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src, ttlMs: PREVIEW_DOC_TTL, storeKey: previewStoreKey(m.user.id, deck.id), storeScope: "preview" }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
   }
 
   const access = await accessFor(m.user.id, m.org.id, deck);
