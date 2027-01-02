@@ -21,6 +21,8 @@ export const REPORTS: Record<string, string> = {
   "{department} {period} 汇报": "{department} {period} report",
   开始: "Start",
   // studio top bar and menus
+  点击重命名: "Click to rename",
+  "重命名：{title}": "Rename: {title}",
   共享: "Share",
   提交: "Submit",
   开始汇报: "Present",
