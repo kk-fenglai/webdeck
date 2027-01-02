@@ -37,7 +37,7 @@ import { LeftFiles, useRequest } from "@/components/studio/use-request";
 import { useStudioAddress } from "@/components/studio/use-studio-address";
 import { mergeAttachments, useTurnStop } from "@/components/studio/use-turn-stop";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
-import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
+import { publishButton, STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
 import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, roomForSlide, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
@@ -643,7 +643,7 @@ export function SlidesStudio(props: StudioProps) {
   const whyNot = hasContent ? undefined : t("还没有内容。");
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
   const notNow = !hasContent && !props.publication ? t("还没有内容。") : generating ? heldBy ?? t("AI 正在写") : null;
-  const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
+  const publishLabel = t(publishButton("slides", props.publication && { outdated }));
   const kind = STUDIO_KINDS.slides;
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
 
@@ -687,7 +687,7 @@ export function SlidesStudio(props: StudioProps) {
         <Play size={16} /><span className="hidden sm:inline">{t("放映")}</span>
       </button>
       {props.slots && (
-        <button type="button" disabled={notNow !== null || opening} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
+        <button type="button" disabled={notNow !== null || opening} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className={`${props.publication && !outdated ? "btn-ghost" : "btn-primary"} h-9 gap-1.5 px-3`}>
           <Send size={16} /><span className="hidden sm:inline">{publishLabel}</span>
         </button>
       )}

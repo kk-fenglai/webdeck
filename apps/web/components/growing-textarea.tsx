@@ -1,5 +1,6 @@
 "use client";
 import { useLayoutEffect, useRef, type ComponentProps, type RefObject } from "react";
+import { isPhone } from "@/lib/pages/phone";
 import { sendsOnEnter } from "@/lib/ui/enter-key";
 
 /** A message box that is as tall as its text, up to the caller's max-height, then scrolls. Enter submits its form. */
@@ -23,6 +24,6 @@ export function GrowingTextarea({ value, className = "", box: given, ...rest }: 
   }, [value, box]);
   return (
     <textarea ref={box} rows={1} value={value} {...rest} className={`min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-placeholder ${className}`}
-      onKeyDown={(e) => { if (sendsOnEnter(e)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+      onKeyDown={(e) => { if (sendsOnEnter(e, { phone: isPhone() })) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
   );
 }

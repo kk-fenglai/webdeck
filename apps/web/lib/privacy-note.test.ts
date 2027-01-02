@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { trackerScript } from "@webdeck/deck";
-import { injectBodyEnd, frameWrapper } from "@/lib/pages/frame";
+import { injectBodyEnd, frameWrapper, pageDocument } from "@/lib/pages/frame";
 import { pagePrivacyNote, privacyText, slidesPrivacyNote } from "./privacy-note";
 
 const slides = (lang: string, email = false) => privacyText({ kind: "slides", lang, email });
@@ -53,8 +53,14 @@ test("a deck stored before the note gets it at the end of its body, whatever the
 });
 
 test("a free page's note stands outside the frame, and the frame gives it room", () => {
-  const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", note: pagePrivacyNote({ lang: "en", email: false }) });
+  const note = pagePrivacyNote({ lang: "en", email: false });
+  const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", note });
   assert.match(out, /<body style="[^"]*display:flex;flex-direction:column">/);
   assert.match(out, /<iframe [^>]*style="flex:1;min-height:0;width:100%;border:0"><\/iframe><style>.*<\/style><div id="wd-privacy"/);
+  assert.match(note, /flex:none/, "note takes its own flex strip outside the iframe");
   assert.doesNotMatch(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc" }), /wd-privacy/, "the studio preview has none");
+  // Customer page body must stay untouched so flex/fullscreen/snap/fixed-footer/script-redrawn layouts never break
+  const flexPage = `<!doctype html><html><body style="display:flex;align-items:center;justify-content:center"><div>card</div></body></html>`;
+  const docOut = pageDocument(flexPage, () => null, { badges: false });
+  assert.doesNotMatch(docOut, /wd-privacy/, "pageDocument does not inject privacy note into customer body");
 });

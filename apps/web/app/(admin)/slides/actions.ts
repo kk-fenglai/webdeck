@@ -26,7 +26,7 @@ import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from
 import { translateMarkdown } from "@/lib/ai/translate";
 import { untranslatedQuery, type Untranslated } from "@/lib/slides/untranslated";
 import { aiConfigured, describeAiError } from "@/lib/ai/client";
-import { publishFromForm } from "@/lib/slides/publish-form";
+import { publishFromForm, saveLinkFromForm } from "@/lib/slides/publish-form";
 import { saveInfo } from "@/lib/slides/info-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { slidesInfoFields } from "@/lib/form-fields";
@@ -272,6 +272,14 @@ export async function publishSlides(id: string, mark: string, timeZone: string, 
   return answerForm(async () => {
     const { m, deck } = await slides(id, "edit");
     return publishFromForm(m, deck, edits, timeZone, mark);
+  });
+}
+
+/** Saves who can open the link and until when (可管理 only), without publishing. `timeZone` as in publishSlides. */
+export async function saveSlidesLink(id: string, timeZone: string, edits: Edits): Promise<FormSaved> {
+  return answerForm(async () => {
+    const { m, deck } = await slides(id, "manage");
+    return saveLinkFromForm(m, deck, edits, timeZone);
   });
 }
 

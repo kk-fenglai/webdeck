@@ -1,5 +1,6 @@
 import { openStudio } from "@/lib/editor-url";
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { senderOf } from "@/lib/author";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
 import { moneyOf, receiptsIn, receiptsOfReplies } from "@/lib/charging";
@@ -11,12 +12,13 @@ import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { blockedIn } from "@/lib/pages/blocked";
 import { lockView } from "@/lib/pages/lock";
 import { currentPageVersion, loadPublication } from "@/lib/publish";
+import { hasUnpublishedChanges } from "@/lib/slides/live";
 import { htmlPlaceholders } from "@/lib/slides/placeholders";
 import { listVersions } from "@/lib/slides/versions";
 import { closedReason } from "@/lib/gate";
 import { shareUrl } from "@/lib/urls";
 import { PageStudio } from "@/components/page-studio";
-import { publishPage, revokePageLink } from "@/app/(admin)/pages/actions";
+import { publishPage, revokePageLink, savePageLink } from "@/app/(admin)/pages/actions";
 import { PublishPanel } from "@/app/(studio)/slides/[id]/publish-panel";
 import { PageAnalyticsPanel } from "./analytics-panel";
 import { PageAnswersPanel } from "./answers-panel";
@@ -57,12 +59,14 @@ export default async function FreePage({ params, searchParams }: { params: Promi
     : [];
   const receipts = receiptsOfReplies(messages, await receiptsIn(deck.id, m.user.id));
   const attachmentNames = { ...files, ...Object.fromEntries(oldFiles.map((f) => [f.id, f.name])) };
-  const latest = versions[0]?.version ?? 0;
   // Readers' emails and the link's settings are for the people who work on the page, not for viewers.
   const canEdit = can(access.level, "edit", access);
   const current = canEdit ? await currentPageVersion(deck.id) : null;
-  const live = canEdit && pub ? await loadPublication(pub.slug) : null;
-  const outdated = !!live && (latest > live.pub.version || live.title !== deck.title);
+  const live = canEdit && pub && !pub.revokedAt ? await loadPublication(pub.slug) : null;
+  const outdated = !!live && hasUnpublishedChanges(
+    { kind: "page", title: deck.title, html: current?.html ?? "", company: senderOf(m.org) ?? "Allpage" },
+    live,
+  );
 
   return (
     <PageStudio
@@ -78,12 +82,12 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       watermark={watermark}
       versions={versions}
       liveVersion={pub && !closedReason(pub) ? pub.version : null}
-      published={canEdit && pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
+      published={live ? { url: shareUrl(live.pub.slug), version: live.pub.version, outdated } : null}
       money={canEdit ? await moneyOf(m.user.id, lock.state === "mine") : null}
       lock={lock}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} blocked={blockedIn(current?.html ?? "")} published={initialQuery.published}
-          actions={{ publish: publishPage.bind(null, deck.id), revoke: revokePageLink }} canManage={access.level === "manage"} />,
+          actions={{ publish: publishPage.bind(null, deck.id), save: savePageLink.bind(null, deck.id), revoke: revokePageLink }} canManage={access.level === "manage"} />,
         analytics: <PageAnalyticsPanel pub={pub ?? null} />,
         answers: <PageAnswersPanel deckId={deck.id} pub={pub ?? null} />,
       } : null}
