@@ -1070,10 +1070,12 @@ test("r9-2 mutation guards (text-edits): revert specific 2nd draft, moveOn skips
     edits.change(0, [0], "Draft2", d1.id);
     await edits.settled();
     assert.equal(edits.unsaved.some((u) => u.id === d1.id), true, "change() must keep old draft when persistence of new draft fails");
+    assert.equal(edits.unsaved.find((u) => u.id === d1.id)?.text, "Draft1", "change() must not overwrite old draft's text in place when storage is full");
     assert.equal(resolved.includes(d1.id), false, "change() must not resolve/drop old draft on storage failure");
 
     edits.keep(0, [0], "Draft3", msg("text.left"), d1.id);
     assert.equal(edits.unsaved.some((u) => u.id === d1.id), true, "keep() must keep old draft when persistence of new draft fails");
+    assert.equal(edits.unsaved.find((u) => u.id === d1.id)?.text, "Draft1", "keep() must not overwrite old draft's text in place when storage is full");
     assert.equal(resolved.includes(d1.id), false, "keep() must not resolve/drop old draft on storage failure");
   }
 });

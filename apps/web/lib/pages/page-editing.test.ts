@@ -738,6 +738,103 @@ test("r9-2 mutation guards (page-editing): opening existing draft without typing
   assert.ok([...s.tab.local.items.values()][0].includes("Blur updated draft"));
 });
 
+test("r9-3-ce-2b: saveOpen() uses the exact draft id returned by change(), never stealing a gone or other-tab draft with the same text, and leaves no leftover on revert", async () => {
+  // Source 1: an existing gone draft on run 0 with the same text "Shared"
+  {
+    const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+    await s.click(0, "Company party");
+    await s.type("Shared");
+    await s.key("Enter");
+    const [deck] = await db.select().from(decks);
+    await createPageVersion(deck, HTML.replace("At 6 pm", "At 7 pm"), "u1", "other", deck.currentVersionId);
+    await s.loads();
+    assert.match(s.tab.text()!, /Page updated/, "existing draft is now gone");
+    const goneKey = [...s.tab.local.items.keys()][0];
+
+    // Type the same text "Shared", switch window (saveOpen), then return and revert to original text
+    await s.click(0, "Company party");
+    await s.type("Shared");
+    await s.caretGoes(null, true);
+    await s.type("Company party");
+    await s.key("Enter");
+
+    assert.equal(s.tab.local.getItem(goneKey) !== null, true, "gone draft must NOT be deleted when reverting the new edit");
+    assert.equal(s.tab.local.items.size, 1, "the newly created draft must be removed on revert with no leftover");
+  }
+
+  // Source 2: another tab's active draft on run 0 with the same text "Shared"
+  {
+    const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+    const [deck] = await db.select().from(decks);
+    const [v] = await db.select().from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId!));
+    const pageMark = createHash("sha256").update(v.html).digest("hex");
+    await s.leaves();
+    s.tab.local.items.clear();
+    const ownId = "tab-own-draft";
+    const otherId = "tab-other-draft";
+    const ownKey = `webdeck:unsent:u1:d1:page-text:${ownId}`;
+    const otherKey = `webdeck:unsent:u1:d1:page-text:${otherId}`;
+    s.tab.local.setItem(ownKey, JSON.stringify({ id: ownId, version: v.id, run: 0, siblings: [0], was: "Company party", text: "Initial", why: { key: "text.offline" }, before: pageMark }));
+    s.tab.local.setItem(otherKey, JSON.stringify({ id: otherId, version: v.id, run: 0, siblings: [0], was: "Company party", text: "Shared", why: { key: "text.offline" }, before: pageMark }));
+    await actAs("u1", () => s.tab.reload("u1"));
+    await s.comesBack();
+
+    // Open run 0 (opens "Initial"), edit to "Shared", switch window (saveOpen), then return and revert to original text + Enter
+    await s.click(0, "Company party");
+    assert.equal(s.box()!.props.defaultValue, "Initial");
+    await s.type("Shared");
+    await s.caretGoes(null, true);
+    await s.type("Company party");
+    await s.key("Enter");
+
+    assert.equal(s.tab.local.getItem(otherKey) !== null, true, "other tab's draft with same text must NOT be deleted");
+    assert.equal(s.tab.local.items.size, 1, "only other tab's draft remains; newly created draft was cleaned up without leftover");
+  }
+
+  // Source 3: after saveOpen() reverts to original text, continuing to type in the same open box uses a fresh id (not the deleted one)
+  {
+    const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+    await s.click(0, "Company party");
+    await s.type("First blur text");
+    await s.caretGoes(null, true);
+    assert.equal(s.tab.local.items.size, 1);
+    const firstKey = [...s.tab.local.items.keys()][0];
+
+    // Revert to original text and blur (saveOpen) -> deletes firstKey
+    await s.type("Company party");
+    await s.caretGoes(null, true);
+    assert.equal(s.tab.local.items.size, 0, "reverting via saveOpen clears the draft");
+
+    // Continue typing in the still-open box and submit -> must allocate a fresh id, not reuse firstKey
+    await s.type("Second after revert");
+    await s.key("Enter");
+    assert.equal(s.tab.local.items.size, 1, "new text after revert is persisted");
+    const secondKey = [...s.tab.local.items.keys()][0];
+    assert.notEqual(secondKey, firstKey, "continuing to type after revert must use a fresh draft id, not the deleted id");
+    assert.ok(s.tab.local.getItem(secondKey)!.includes("Second after revert"));
+  }
+
+  // Source 4: repeated saveOpen() in a fresh box rotates typingId so subsequent typing never leaves orphaned duplicates or shows false Storage Full
+  {
+    const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+    await s.click(0, "Company party");
+    await s.type("Blur one");
+    await s.caretGoes(null, true);
+    assert.equal(s.tab.local.items.size, 1, "1st saveOpen keeps one draft");
+    const blurOneKey = [...s.tab.local.items.keys()][0];
+    await s.type("Blur two");
+    assert.equal((JSON.parse(s.tab.local.getItem(blurOneKey)!) as { text: string }).text, "Blur one", "typing after saveOpen must not overwrite the saved draft in place");
+    await s.caretGoes(null, true);
+    assert.equal(s.tab.local.items.size, 1, "2nd saveOpen must not leave an orphaned duplicate entry");
+    await s.type("Blur three");
+    const texts = [...s.tab.local.items.values()].map((v) => (JSON.parse(v) as { text: string }).text);
+    assert.ok(texts.includes("Blur three"), `latest typing must be preserved after repeated saveOpen, got: ${JSON.stringify(texts)}`);
+    assert.equal(s.tab.local.items.size, 2, `only 2nd blur draft and 3rd typing draft should exist (no orphaned duplicate), got: ${JSON.stringify(texts)}`);
+    assert.ok(!texts.includes("Blur one"), `1st blur draft must not be left orphaned, got: ${JSON.stringify(texts)}`);
+    assert.doesNotMatch(s.tab.text()!, /storage is full/i, "must not show false Storage Full after repeated saveOpen");
+  }
+});
+
 test("r8-2 & r8-4: two tabs editing different or same spots never auto-write, give truthful notice without Retry, and clear notice after pasting", async () => {
   const s = await opens();
   await s.click(1, "At 6 pm");

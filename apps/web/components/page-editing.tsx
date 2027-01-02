@@ -272,10 +272,18 @@ export function usePageEditing(o: {
     if (b && el && hasWords(el.value)) {
       const clean = collapsed(el.value);
       if (clean === b.text) return;
-      edits.change(b.run, b.siblings, el.value, b.draftId);
+      const savedId = edits.change(b.run, b.siblings, el.value, b.draftId);
       b.text = clean;
-      const latest = edits.left().find((u) => u.run === b.run && u.text === clean);
-      if (latest) b.draftId = latest.id;
+      if (typeof savedId === "string") {
+        b.draftId = savedId;
+        b.fromDraft = true;
+        if (b.typingId === savedId) b.typingId = newDraftId();
+      } else if (savedId === true) {
+        const freshId = newDraftId();
+        b.draftId = freshId;
+        b.typingId = freshId;
+        b.fromDraft = false;
+      }
       remember.current();
     }
   }, [edits]);

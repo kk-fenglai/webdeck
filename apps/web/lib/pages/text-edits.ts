@@ -77,8 +77,8 @@ export class TextEdits {
     return u ? u.text : this.texts[run];
   }
 
-  /** Changes a run. False when nothing would be left of it, which is not saved. */
-  change(run: number, siblings: number[], typed: string, draftId?: string): boolean {
+  /** Changes a run. Returns the created/updated draft id, `true` when reverted/no-op, or `false` when nothing would be left of it. */
+  change(run: number, siblings: number[], typed: string, draftId?: string): string | boolean {
     const text = collapsed(typed), back = this.texts[run];
     if (!hasWords(text)) return false;
     if (back === undefined) return true;
@@ -95,17 +95,19 @@ export class TextEdits {
     }
     this.steps.push({ run, siblings, back, text });
     if (prev && prev.text !== text) {
-      const ok = this.put(run, siblings, text, newDraftId());
+      const nextId = newDraftId();
+      const ok = this.put(run, siblings, text, nextId);
       if (ok) {
         this.unsaved = this.unsaved.filter((u) => u.id !== prev.id);
         this.copied.delete(prev.id);
         this.io.resolved?.(prev);
         this.io.changed();
       }
-      return true;
+      return nextId;
     }
-    this.put(run, siblings, text, draftId);
-    return true;
+    const nextId = draftId ?? newDraftId();
+    this.put(run, siblings, text, nextId);
+    return nextId;
   }
 
   undo() {
@@ -124,7 +126,7 @@ export class TextEdits {
       return false;
     }
     this.unsaved = this.unsaved.filter((u) => u.id !== entry.id);
-    return this.change(entry.run, entry.siblings, entry.text, entry.id);
+    return this.change(entry.run, entry.siblings, entry.text, entry.id) !== false;
   }
 
   /** Brings the words that are not saved together with the page that was loaded. */
