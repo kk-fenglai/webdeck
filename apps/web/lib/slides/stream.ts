@@ -7,7 +7,7 @@ export type Rejected = { key: string; reason: Message };
 
 export type ReportEvent =
   | { type: "data"; values: DeckValue[]; charts: DeckChart[]; rejected: Rejected[] }
-  | { type: "slide"; index: number; markdown: string }
+  | { type: "slide"; index: number; markdown: string; /** 0-based slide index when the model emitted `<slide replace="N">`. */ replace?: number }
   | { type: "reply"; text: string }
   /** The language the model says it writes in, as it wrote it. For the server only. */
   | { type: "lang"; code: string }
@@ -86,6 +86,10 @@ function checkChart(c: Record<string, unknown>): DeckChart | Refused {
 
 const isRefused = (r: object): r is Refused => "reason" in r;
 
+const SLIDE_ATTR_OPEN = /<slide[ \t]+([^<>]*)>/;
+const SLIDE_REPLACE_ATTR = /^replace[ \t]*=[ \t]*(?:"(\d+)"|'(\d+)')$/;
+const PARTIAL_SLIDE_ATTR = /<slide[ \t][^<>]*$/;
+
 /** Length of the longest suffix of `s` that is a proper prefix of one of the opening tags. */
 function partialOpenLen(s: string): number {
   let best = 0;
@@ -95,6 +99,8 @@ function partialOpenLen(s: string): number {
       if (s.endsWith(open.slice(0, n))) { best = n; break; }
     }
   }
+  const m = PARTIAL_SLIDE_ATTR.exec(s);
+  if (m && m[0].length > best) best = m[0].length;
   return best;
 }
 
@@ -102,30 +108,46 @@ function partialOpenLen(s: string): number {
 export class ReportStreamParser {
   private buf = "";
   private slides = 0;
+  private slideMode: "deck" | "replace" | null = null;
 
   push(chunk: string): ReportEvent[] {
     this.buf += chunk;
     const out: ReportEvent[] = [];
     for (;;) {
       let at = -1;
+      let openLen = 0;
       let tag: Tag | null = null;
+      let replace: number | undefined;
       for (const t of TAGS) {
         const i = this.buf.indexOf(`<${t}>`);
-        if (i !== -1 && (at === -1 || i < at)) { at = i; tag = t; }
+        if (i !== -1 && (at === -1 || i < at)) { at = i; openLen = t.length + 2; tag = t; replace = undefined; }
+      }
+      const rep = SLIDE_ATTR_OPEN.exec(this.buf);
+      if (rep && (at === -1 || rep.index < at)) {
+        const attr = SLIDE_REPLACE_ATTR.exec(rep[1].trim());
+        if (!attr) {
+          this.buf = this.buf.slice(rep.index + rep[0].length);
+          out.push({ type: "error", message: msg("ai.badData"), detail: '无效的 <slide> 标签属性，修改单页请使用 <slide replace="N">（N 为从 1 开始的页号）' });
+          return out;
+        }
+        at = rep.index;
+        openLen = rep[0].length;
+        tag = "slide";
+        replace = Number(attr[1] ?? attr[2]) - 1;
       }
       if (tag === null) {
         // Text outside tags is dropped, keeping only a possible half-arrived opening tag.
         this.buf = this.buf.slice(this.buf.length - partialOpenLen(this.buf));
         return out;
       }
-      const start = at + tag.length + 2;
+      const start = at + openLen;
       if (isLangTag(tag) && this.unclosedLang(tag, start)) { this.buf = this.buf.slice(start); continue; }
       const close = `</${tag}>`;
       const end = this.buf.indexOf(close, start);
       if (end === -1) { this.buf = this.buf.slice(at); return out; }
       const body = this.buf.slice(start, end);
       this.buf = this.buf.slice(end + close.length);
-      out.push(...this.emit(tag, body));
+      out.push(...this.emit(tag, body, replace));
     }
   }
 
@@ -141,7 +163,19 @@ export class ReportStreamParser {
 
   /** The part whose body is arriving now, or null between parts. */
   get open(): ReportTag | null {
+    const rep = SLIDE_ATTR_OPEN.exec(this.buf);
+    if (rep && rep.index === 0) return "slide";
     return PARTS.find((t) => this.buf.startsWith(`<${t}>`)) ?? null;
+  }
+
+  /** 0-based slide index when the open tag is `<slide replace="N">` (N >= 1), else null. */
+  get openReplace(): number | null {
+    const rep = SLIDE_ATTR_OPEN.exec(this.buf);
+    if (!rep || rep.index !== 0) return null;
+    const attr = SLIDE_REPLACE_ATTR.exec(rep[1].trim());
+    if (!attr) return null;
+    const n = Number(attr[1] ?? attr[2]);
+    return n >= 1 ? n - 1 : null;
   }
 
   end(): ReportEvent[] {
@@ -150,13 +184,21 @@ export class ReportStreamParser {
     return open ? [{ type: "error", message: msg("ai.cutOff"), detail: `输出在 <${open}> 处中断，内容不完整` }] : [];
   }
 
-  private emit(tag: Tag, body: string): ReportEvent[] {
+  private emit(tag: Tag, body: string, replace?: number): ReportEvent[] {
     if (isLangTag(tag)) return [langEvent(tag, body.trim())];
     if (tag !== "data") {
       // a language tag written inside a slide or the reply is still no text for a reader
       const langs = [...body.matchAll(LANG)].map((m) => langEvent(m[1] as LangTag, m[2]));
       const text = body.replace(LANG, "").trim();
-      return [...langs, tag === "slide" ? { type: "slide", index: this.slides++, markdown: text } : { type: "reply", text }];
+      if (tag === "slide") {
+        const mode = replace !== undefined ? "replace" : "deck";
+        if (this.slideMode && this.slideMode !== mode) {
+          return [{ type: "error", message: msg("ai.badData"), detail: '不要在同一轮里混用 <slide> 和 <slide replace="N">' }];
+        }
+        this.slideMode = mode;
+        return [...langs, { type: "slide", index: this.slides++, markdown: text, ...(replace !== undefined ? { replace } : {}) }];
+      }
+      return [...langs, { type: "reply", text }];
     }
     try {
       // the model is told to send only what is new, so it often leaves out the list it has nothing for

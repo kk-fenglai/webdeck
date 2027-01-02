@@ -127,7 +127,7 @@ export const GOOD = {
 /** One turn, and what the model was sent for it. */
 export async function turn(kind: "slides" | "page", id: string, how: { message?: string; answer?: string; retryOf?: string; slideIndex?: number | null } = {}) {
   model.sent = [];
-  model.answer = how.answer ?? GOOD[kind];
+  model.answer = how.answer ?? (kind === "slides" && how.slideIndex != null ? GOOD.slides.replace("<slide>", `<slide replace="${how.slideIndex + 1}">`) : GOOD[kind]);
   const { status, text } = await ask(loaded[kind], id, { message: how.message ?? "给客户做一份报价", attachments: [], retryOf: how.retryOf ?? null, ...(how.slideIndex === undefined ? {} : { slideIndex: how.slideIndex }) });
   assert.equal(status, 200, text);
   assert.ok(model.sent.length, `the model was not called: ${text}`);

@@ -222,10 +222,10 @@ const OWN_STEPS = {
   UndoRecord: { [DRAFT_HOOK]: null, "lib/slides/undo-record.ts": null },
   setRecord: { [DRAFT_HOOK]: ["put"] },
   ownStep: { [DRAFT_HOOK]: ["ownEdit"], "lib/slides/undo-record.ts": null },
-  ownEdit: { [DRAFT_HOOK]: null, "components/slides-studio.tsx": ["intoSlides", "deleteSlide", "editInPreview"] },
+  ownEdit: { [DRAFT_HOOK]: null, "components/slides-studio.tsx": ["intoSlides", "movePage", "deletePage", "addPage", "editInPreview"] },
   editInPreview: { "components/slides-studio.tsx": ["onSource"] },
   intoSlides: { "components/slides-studio.tsx": ["editSlide", "composed", "putInBox"] },
-  putInBox: { "components/slides-studio.tsx": ["pasteInBox", "addSlide"] },
+  putInBox: { "components/slides-studio.tsx": ["pasteInBox"] },
 };
 
 const oneUndoRecord = {

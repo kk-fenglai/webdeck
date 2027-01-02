@@ -20,12 +20,16 @@ export type AttemptEnd =
 
 type Repairable = Extract<AttemptEnd, { kind: "truncated" | "rejected" }>;
 
+export type SlideReplacement = { index: number; markdown: string };
+
 /**
  * A turn across its model calls. What is accepted is final: a later call adds to it and never rewrites it, so a
  * slide is shown once and keeps its position.
  */
 export type TurnDraft = {
   slides: string[];
+  /** Targeted `<slide replace="N">` replacements (0-based `index`); empty on whole-deck turns. */
+  replacements: SlideReplacement[];
   values: DeckValue[];
   charts: DeckChart[];
   /** <data> entries the parser dropped as malformed. */
@@ -46,17 +50,17 @@ export type Repair =
   /** Nothing was accepted: the whole turn is asked for again. */
   | { kind: "retry"; cause: Repairable }
   /** Something was accepted: only what is missing is asked for. */
-  | { kind: "continue"; cause: Repairable; slides: string[]; values: DeckValue[]; charts: DeckChart[]; lang: string | null };
+  | { kind: "continue"; cause: Repairable; slides: string[]; replacements?: SlideReplacement[]; values: DeckValue[]; charts: DeckChart[]; lang: string | null };
 
-export const newDraft = (): TurnDraft => ({ slides: [], values: [], charts: [], rejected: [], reply: "", lang: null, replyLang: null, calls: 0, last: null });
+export const newDraft = (): TurnDraft => ({ slides: [], replacements: [], values: [], charts: [], rejected: [], reply: "", lang: null, replyLang: null, calls: 0, last: null });
 
 /** The further call this turn should make, or null when it is finished or out of calls. A turn starts over at most once. */
 export function nextRepair(d: TurnDraft): Repair | null {
   const cause = d.last;
   if (!cause || (cause.kind !== "truncated" && cause.kind !== "rejected") || d.calls > MAX_REPAIRS) return null;
-  if (d.slides.length || d.values.length || d.charts.length) {
+  if (d.slides.length || d.replacements.length || d.values.length || d.charts.length) {
     // copies: the draft goes on growing while the call that is told this runs
-    return { kind: "continue", cause, slides: [...d.slides], values: [...d.values], charts: [...d.charts], lang: d.lang };
+    return { kind: "continue", cause, slides: [...d.slides], ...(d.replacements.length ? { replacements: [...d.replacements] } : {}), values: [...d.values], charts: [...d.charts], lang: d.lang };
   }
   return d.calls === 1 ? { kind: "retry", cause } : null;
 }
