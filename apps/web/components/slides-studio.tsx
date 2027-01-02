@@ -159,6 +159,19 @@ export function SlidesStudio(props: StudioProps) {
     onBusy: () => void refreshLock(),
     // also under the caret: not every browser takes it out of the page when a button beside the page is pressed
     onKept: (instead) => { if (instead) setReveal(instead); router.refresh(); },
+    onMerged: (before, after) => {
+      const was = reportSlides(before);
+      const is = reportSlides(after);
+      const watching = selectedRef.current !== null ? selectedRef.current : panelRef.current === "text" ? 0 : null;
+      if (watching !== null && watching < was.length && is.length) {
+        const next = slideNow(was, is, watching);
+        if (next !== null && next !== watching) {
+          selectedRef.current = next;
+          setSelected(next);
+          setTyped((cur) => (cur && cur.index === watching ? { ...cur, index: next } : cur));
+        }
+      }
+    },
     loose: isLoose,
   });
   const { markdown } = draft;
@@ -183,6 +196,8 @@ export function SlidesStudio(props: StudioProps) {
   const [submitted, setSubmitted] = useState(deck.submitted);
   const { dialog, setDialog, notice, refused: formRefused, panel: askedPanel } = useStudioAddress("slides");
   const [panel, setPanel] = useState<PanelKey>(askedPanel);
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
   const analyticsRef = useRef<HTMLDivElement>(null);
   const internal = useInternalColumns(deck.id, props.internal);
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
@@ -264,23 +279,9 @@ export function SlidesStudio(props: StudioProps) {
   useEffect(() => {
     if (arrived.current === props.changedAt) return;
     arrived.current = props.changedAt;
-    const was = reportSlides(markdown);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft decides whether this answer is newer than what is known here
     const res = draft.arrived({ markdown: props.markdown, mark: props.mark, changedAt: props.changedAt });
-    if (res) {
-      setData(props.data);
-      if (res.merged) {
-        const is = reportSlides(res.markdown);
-        const watching = selected !== null ? selected : panel === "text" ? 0 : null;
-        if (watching !== null && watching < was.length && is.length) {
-          const next = slideNow(was, is, watching);
-          if (next !== null && next !== watching) {
-            setSelected(next);
-            setTyped((cur) => (cur && cur.index === watching ? { ...cur, index: next } : cur));
-          }
-        }
-      }
-    }
+    if (res) setData(props.data);
   });
   // Going back shows the page as the router kept it, however old; the lock's answer says whether there is a newer one.
   useEffect(() => { void refreshLock(); }, [refreshLock]);

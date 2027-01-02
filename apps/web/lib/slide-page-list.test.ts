@@ -465,3 +465,128 @@ at("when a colleague reorders slides or AI deletes an earlier slide, selection f
   await s.tab.does(() => new Promise((r) => setTimeout(r, 200)));
   assert.equal(s.tab.preview().current, 1, "selection follows B to index 1 after AI deletes earlier slide");
 });
+
+// --- R3 Fixes: Issue 1 (auto-save after colleague reorder must follow the edited slide) ---
+
+at("R3-1: typing in Advanced across auto-save after colleague reorders keeps second half on the same slide", async () => {
+  const [S1, S2, S3, S4, S5] = ["# 封面", "## 背景", "## 方案", "## 单价\n\n100 元", "## 规格对比\n\n型号 A"];
+  const s = await sits("zh", { markdown: deck(S1, S2, S3, S4, S5), search: "?tab=text" });
+  await s.tab.pick("规格对比");
+  const box = () => s.tab.slideBox().props.value as string;
+  assert.equal(box(), S5);
+  const typeInBox = (value: string) => s.tab.does(() => (s.tab.slideBox().props.onChange as (e: object) => void)({
+    target: Object.assign(s.tab.slideBox(), { value, selectionStart: value.length, selectionEnd: value.length }),
+    nativeEvent: { inputType: "insertText", data: "x", isComposing: false },
+  }));
+
+  // Type first half in slide 5 ("规格对比"), then colleague moves slide 5 to the front in DB (no refresh yet)
+  await typeInBox(S5 + "前半句");
+  await db.update(decks).set({ markdown: deck(S5, S1, S2, S3, S4), updatedAt: new Date() }).where(eq(decks.id, "d1"));
+  // Wait for auto-save to merge the colleague's reorder and save
+  await s.stored(deck(S5 + "前半句", S1, S2, S3, S4));
+
+  // Selection and Advanced box must follow "规格对比" to index 0, NOT stay on index 4 ("单价")
+  assert.equal(s.tab.preview().current, 0, "selection must follow moved slide to index 0 on auto-save merge");
+  assert.equal(box(), S5 + "前半句", "Advanced box must still show 规格对比 with first half");
+
+  // Type second half and wait for auto-save: both halves must land in "规格对比", leaving "单价" untouched
+  await typeInBox(box() + "后半句");
+  await s.stored(deck(S5 + "前半句后半句", S1, S2, S3, S4));
+});
+
+// --- R3 Fixes: Issue 2 (multiple unnumbered <slide> without <lang> must not wipe remaining slides) ---
+
+test("R3-2: multiple unnumbered <slide> without <lang> on a 10-slide deck are rejected and retried instead of wiping 8 slides", async () => {
+  const ten = Array.from({ length: 10 }, (_, i) => `## 第 ${i + 1} 页\n\n内容 ${i + 1}`);
+  const [org] = await db.select().from(orgs);
+  await db.delete(decks);
+  const [row] = await db.insert(decks).values({
+    id: "d-plain-two", orgId: "org", ownerId: "u1", kind: "slides", title: "十页", lang: "zh-CN", theme: "vault", markdown: deck(...ten), visibility: "org",
+  }).returning();
+
+  // Case A: AI keeps returning 2 unnumbered <slide> without <lang> -> fails, all 10 slides untouched
+  const replies: string[] = [];
+  const ioFail: TurnIo = {
+    stream: async function* () {
+      yield "<slide>\n## 第 2 页精简\n</slide><slide>\n## 第 7 页精简\n</slide><reply-lang>zh-CN</reply-lang><reply>改好了</reply>";
+      yield { stop: "complete", usage: { input_tokens: 50, output_tokens: 30 } } as StreamEnd;
+    },
+    save: saveTurn,
+    reply: async (r) => { replies.push(r.reply); },
+    log: async () => {},
+    whyNotStart: async () => null,
+    charge: async () => null,
+    cards: async () => [],
+  };
+  const failed = await runTurn({
+    deck: row, org, userId: "u1", message: "第 2 页和第 7 页都改短", slideIndex: 1, turnId: "m-two-fail",
+    uiLang: "zh", slides: ten, page: true, stored: [], data: { values: {}, charts: {} },
+    sources: [], mayAsk: true, signal: new AbortController().signal,
+  }, ioFail);
+  assert.equal(failed.status, "failed", "2 unnumbered <slide> without <lang> must fail rather than wipe 8 slides");
+  assert.equal(replies.length, 0, "must not save a misleading success reply");
+  const [afterFail] = await db.select().from(decks).where(eq(decks.id, "d-plain-two"));
+  assert.deepEqual(reportSlides(afterFail.markdown), ten, "all 10 slides remain completely untouched");
+
+  // Case B: AI retries with <slide replace="2"> and <slide replace="7"> -> succeeds, other 8 slides untouched
+  let calls = 0;
+  const ioRetry: TurnIo = {
+    stream: async function* () {
+      calls++;
+      if (calls === 1) yield "<slide>\n## 第 2 页精简\n</slide><slide>\n## 第 7 页精简\n</slide><reply-lang>zh-CN</reply-lang><reply>改好了</reply>";
+      else yield '<slide replace="2">\n## 第 2 页精简\n</slide><slide replace="7">\n## 第 7 页精简\n</slide><reply-lang>zh-CN</reply-lang><reply>已精简第 2、7 页</reply>';
+      yield { stop: "complete", usage: { input_tokens: 50, output_tokens: 30 } } as StreamEnd;
+    },
+    save: saveTurn,
+    reply: async () => {},
+    log: async () => {},
+    whyNotStart: async () => null,
+    charge: async () => null,
+    cards: async () => [],
+  };
+  const retried = await runTurn({
+    deck: row, org, userId: "u1", message: "第 2 页和第 7 页都改短", slideIndex: 1, turnId: "m-two-retry",
+    uiLang: "zh", slides: ten, page: true, stored: [], data: { values: {}, charts: {} },
+    sources: [], mayAsk: true, signal: new AbortController().signal,
+  }, ioRetry);
+  assert.equal(calls, 2);
+  assert.equal(retried.status, "saved");
+  const [afterRetry] = await db.select().from(decks).where(eq(decks.id, "d-plain-two"));
+  assert.deepEqual(reportSlides(afterRetry.markdown), ten.with(1, "## 第 2 页精简").with(6, "## 第 7 页精简"));
+});
+
+// --- R3 Fixes: Issue 3 (whole-deck compression to 1 slide with <lang> must succeed on 3+ slide decks) ---
+
+test("R3-3: compressing a 3+ slide deck to 1 slide with <lang> succeeds on the first try", async () => {
+  const five = Array.from({ length: 5 }, (_, i) => `## 第 ${i + 1} 页\n\n内容 ${i + 1}`);
+  const [org] = await db.select().from(orgs);
+  await db.delete(decks);
+  const [row] = await db.insert(decks).values({
+    id: "d-compress-1", orgId: "org", ownerId: "u1", kind: "slides", title: "五页", lang: "zh-CN", theme: "vault", markdown: deck(...five), visibility: "org",
+  }).returning();
+
+  let calls = 0;
+  const io: TurnIo = {
+    stream: async function* () {
+      calls++;
+      yield '<lang>zh-CN</lang><data>{"values":[],"charts":[]}</data><slide>\n# 封面\n\n只留这一页\n</slide><reply-lang>zh-CN</reply-lang><reply>已压缩为 1 页。</reply>';
+      yield { stop: "complete", usage: { input_tokens: 50, output_tokens: 30 } } as StreamEnd;
+    },
+    save: saveTurn,
+    reply: async () => {},
+    log: async () => {},
+    whyNotStart: async () => null,
+    charge: async () => null,
+    cards: async () => [],
+  };
+  const outcome = await runTurn({
+    deck: row, org, userId: "u1", message: "整份压成一页，只留封面", slideIndex: null, turnId: "m-compress-1",
+    uiLang: "zh", slides: five, page: true, stored: [], data: { values: {}, charts: {} },
+    sources: [], mayAsk: true, signal: new AbortController().signal,
+  }, io);
+
+  assert.equal(calls, 1, "whole-deck output with <lang> must succeed on first try without rejection");
+  assert.equal(outcome.status, "saved");
+  const [after] = await db.select().from(decks).where(eq(decks.id, "d-compress-1"));
+  assert.deepEqual(reportSlides(after.markdown), ["# 封面\n\n只留这一页"]);
+});

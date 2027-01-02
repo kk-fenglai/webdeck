@@ -158,9 +158,11 @@ export async function runTurn(o: {
     }
     if (signal.aborted) end = { kind: "aborted" };
     end ??= { kind: "failed", message: msg("ai.interrupted") };
-    // A single unnumbered <slide> on a multi-slide deck cannot be told from a forgotten replace="N";
-    // reject and retry rather than wiping the other slides.
-    if (end.kind === "complete" && draft.replacements.length === 0 && draft.slides.length === 1 && existingCount > 1 && (draft.lang === null || existingCount > 2)) {
+    // On a multi-slide deck, whole-deck <slide> output must carry <lang> (targeted edits use
+    // <slide replace="N"> without <lang>). Unnumbered <slide> without <lang> cannot be told from
+    // forgotten replace="N"; reject and retry rather than wiping untouched slides.
+    if (end.kind === "complete" && draft.replacements.length === 0 && draft.slides.length > 0 && existingCount > 1 && draft.lang === null) {
+      const count = draft.slides.length;
       draft.slides.length = 0;
       draft.values.length = 0;
       draft.charts.length = 0;
@@ -170,7 +172,7 @@ export async function runTurn(o: {
       end = {
         kind: "rejected",
         reason: msg("ai.badData"),
-        detail: `当前文稿有 ${existingCount} 页，只输出了 1 个不带页号的 <slide>。若要修改其中一页，请使用 <slide replace="N">（N 从 1 开始）；若要改写整份，请按顺序输出全部页面。`,
+        detail: `当前文稿有 ${existingCount} 页，输出了 ${count} 个不带页号的 <slide> 且缺少 <lang>。若只修改其中几页，请使用 <slide replace="N">（N 从 1 开始）且不写 <lang>；若要改写整份（含增删、调序或合并为 1 页），请在开头写 <lang>…</lang> 并按顺序输出全部页面。`,
       };
     }
     await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
