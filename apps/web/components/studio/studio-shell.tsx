@@ -3,7 +3,9 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { ArrowLeft, MessageSquare, PanelLeft } from "lucide-react";
 import { useT } from "@/components/i18n";
+import type { Edits, FormSaved } from "@/lib/form-edits";
 import type { PanelKey } from "@/lib/studio-kinds";
+import { InlineTitle } from "./inline-title";
 import { PageList } from "./page-list";
 
 /**
@@ -23,9 +25,10 @@ const noSubscribe = () => () => {};
 /** The tool panel stays between 280px and 60% of the window, so the canvas never disappears. */
 const clampToolsW = (w: number) => Math.round(Math.min(Math.max(w, 280), Math.max(280, window.innerWidth * 0.6)));
 
-export function StudioShell({ back, title, subtitle, actions, pages, assets, canvas, panels, panel, onPanel, composer }: {
+export function StudioShell({ back, title, onRename, subtitle, actions, pages, assets, canvas, panels, panel, onPanel, composer }: {
   back: { href: string; label: string };
   title: ReactNode;
+  onRename?: (edits: Edits) => Promise<FormSaved>;
   subtitle?: ReactNode;
   actions?: ReactNode;
   /** Slide titles for the left list; left out for a page that has no slides, where the left pane holds only its sources. */
@@ -77,8 +80,10 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
         {hasLeft && <button type="button" onClick={() => setDrawer("pages")} aria-label={t("页面")} aria-expanded={drawer === "pages"} className={`${iconBtn} lg:hidden`}>
           <PanelLeft size={20} />
         </button>}
-        <div className="ml-1 flex min-w-0 flex-1 items-baseline gap-2">
-          <h1 className="truncate text-sm font-semibold">{title}</h1>
+        <div className="ml-1 flex min-w-0 flex-1 items-center gap-2">
+          {onRename && typeof title === "string"
+            ? <InlineTitle title={title} onRename={onRename} />
+            : <h1 className="truncate text-sm font-semibold">{title}</h1>}
           {subtitle && <span className="hidden truncate text-xs text-muted lg:block">{subtitle}</span>}
         </div>
         <div className={`flex shrink-0 items-center gap-1 sm:gap-2 ${WORDS_ON_PHONE}`}>{actions}</div>

@@ -47,7 +47,8 @@ import { kindOf, type StepKind, type Way } from "@/lib/slides/undo-record";
 import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
 import { markFailedTurns, parseSse, previewMarkdown, slideValueKeys, streamingData } from "@/lib/slides/studio";
-import { deleteReport, earlierVersions, restoreSlidesVersion, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
+import { deleteReport, earlierVersions, restoreSlidesVersion, setReportTheme, submitReport, updateReportInfo } from "@/app/(admin)/slides/actions";
+import type { Edits, FormSaved } from "@/lib/form-edits";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 export type StudioMessage = {
@@ -144,6 +145,23 @@ export function SlidesStudio(props: StudioProps) {
   const canDownload = can(access.level, "download", ctx);
   const canManage = can(access.level, "manage", ctx);
   const router = useRouter();
+  const [title, setTitle] = useState(deck.title);
+  const [serverTitle, setServerTitle] = useState(deck.title);
+  if (deck.title !== serverTitle) {
+    setServerTitle(deck.title);
+    setTitle(deck.title);
+  }
+  async function renameTitle(edits: Edits): Promise<FormSaved> {
+    const r = await updateReportInfo(deck.id, edits);
+    if (r.ok) {
+      setTitle(r.fields.title ?? edits.title?.now ?? title);
+      router.refresh();
+    } else if (r.theirs?.title) {
+      setTitle(r.theirs.title);
+      router.refresh();
+    }
+    return r;
+  }
   const [typed, setTyped] = useState<Typed | null>(null);
   const [typedNumbers, setTypedNumbers] = useState<Record<string, TypedNumber>>({});
   const [composing, setComposing] = useState(false);
@@ -222,15 +240,15 @@ export function SlidesStudio(props: StudioProps) {
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
     try {
-      return { ...buildDeck(shownMarkdown, { for: "studio", meta: { title: deck.title, lang: deck.lang, theme: theme.slug }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn, themeCss: () => theme.css }), md: shownMarkdown };
+      return { ...buildDeck(shownMarkdown, { for: "studio", meta: { title, lang: deck.lang, theme: theme.slug }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn, themeCss: () => theme.css }), md: shownMarkdown };
     } catch (e) {
       return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[], md: shownMarkdown };
     }
-  }, [shownMarkdown, shownData, files, theme, deck.title, deck.lang, props.brand, editable, turn]);
+  }, [shownMarkdown, shownData, files, theme, title, deck.lang, props.brand, editable, turn]);
 
   // Throttle iframe reloads while slides stream in.
   // The page and what it was built from travel together, so the preview knows what it shows.
-  const look = useMemo(() => JSON.stringify([shownData, files, theme.slug, props.brand, deck.title, deck.lang, turn !== null]), [shownData, files, theme, props.brand, deck.title, deck.lang, turn]);
+  const look = useMemo(() => JSON.stringify([shownData, files, theme.slug, props.brand, title, deck.lang, turn !== null]), [shownData, files, theme, props.brand, title, deck.lang, turn]);
   const [shown, setShown] = useState({ html: build.html, md: build.md, look });
   const lastSwap = useRef(0);
   useEffect(() => {
@@ -826,7 +844,8 @@ export function SlidesStudio(props: StudioProps) {
       <p role="status" className="sr-only">{whyRefused}</p>
       <StudioShell
         back={{ href: "/home", label: t("工程") }}
-        title={deck.title}
+        title={title}
+        onRename={canEdit ? renameTitle : undefined}
         subtitle={[deck.customerName, deck.department, deck.period].filter(Boolean).join(" · ")}
         actions={actions}
         pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
@@ -869,7 +888,7 @@ export function SlidesStudio(props: StudioProps) {
       </Dialog>
 
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>
-        <ReportInfo deck={deck} canEdit={canEdit} canManage={canManage} onSaved={() => setDialog(null)} />
+        <ReportInfo deck={{ ...deck, title }} canEdit={canEdit} canManage={canManage} onSaved={() => setDialog(null)} />
       </Dialog>
     </>
   );

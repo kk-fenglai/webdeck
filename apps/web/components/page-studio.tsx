@@ -34,8 +34,9 @@ import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse } from "@/lib/slides/studio";
 import { watermarkBackground } from "@/lib/slides/sharing";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
-import { deletePage, restorePageVersion } from "@/app/(admin)/pages/actions";
+import { deletePage, restorePageVersion, updatePageInfo } from "@/app/(admin)/pages/actions";
 import { earlierVersions } from "@/app/(admin)/slides/actions";
+import type { Edits, FormSaved } from "@/lib/form-edits";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 /** Where this studio's own turn is, in the order the server reports it. */
@@ -78,6 +79,23 @@ export function PageStudio(props: PageStudioProps) {
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canEdit = can(access.level, "edit", ctx);
   const canManage = can(access.level, "manage", ctx);
+  const [title, setTitle] = useState(deck.title);
+  const [serverTitle, setServerTitle] = useState(deck.title);
+  if (deck.title !== serverTitle) {
+    setServerTitle(deck.title);
+    setTitle(deck.title);
+  }
+  async function renameTitle(edits: Edits): Promise<FormSaved> {
+    const r = await updatePageInfo(deck.id, edits);
+    if (r.ok) {
+      setTitle(r.fields.title ?? edits.title?.now ?? title);
+      router.refresh();
+    } else if (r.theirs?.title) {
+      setTitle(r.theirs.title);
+      router.refresh();
+    }
+    return r;
+  }
   const { dialog, setDialog, refused, panel: askedPanel } = useStudioAddress("page");
   const [panel, setPanel] = useState<PanelKey>(askedPanel);
   const [messages, setMessages] = useState(props.messages);
@@ -358,7 +376,7 @@ export function PageStudio(props: PageStudioProps) {
     {status && <CanvasTurn turn={status} />}
     {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={unfinished} onRetry={retry} /></div>}
     <div className="preview-box relative flex min-h-0 flex-1 p-4">
-      <ContentFrame src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
+      <ContentFrame src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={title} className="size-full rounded-2xl border border-line bg-background" />
       {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
     </div>
     </>
@@ -371,7 +389,8 @@ export function PageStudio(props: PageStudioProps) {
     <>
       <StudioShell
         back={{ href: "/home", label: t("工程") }}
-        title={deck.title}
+        title={title}
+        onRename={canEdit ? renameTitle : undefined}
         subtitle={deck.department || undefined}
         actions={actions}
         assets={assets}
@@ -394,7 +413,7 @@ export function PageStudio(props: PageStudioProps) {
       </Dialog>
 
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>
-        <PageInfo deck={deck} canEdit={canEdit} canManage={canManage} onSaved={() => setDialog(null)} />
+        <PageInfo deck={{ ...deck, title }} canEdit={canEdit} canManage={canManage} onSaved={() => setDialog(null)} />
       </Dialog>
     </>
   );
