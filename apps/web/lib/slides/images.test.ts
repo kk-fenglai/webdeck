@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyImageToken } from "../pages/image-url";
-import { hydrateSlideImages } from "../pages/slots";
+import { hydrateSlideImages, stripFileSlots } from "../pages/slots";
 import { hydrateDeckHtml, inlineDeckImages, pdfDeckImages, PDF_IMAGE_HOST, type SlideImageIo } from "./images";
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
@@ -99,4 +99,23 @@ test("all slide HTML exit points hydrate stored slide photos", () => {
     const src = readFileSync(join(root, rel), "utf8");
     assert.match(src, pattern, `${rel} must hydrate slide images`);
   }
+});
+
+test("runtime CSS keeps .slide img max-height: 100% and scales data-wd-img to remaining height in 16:9 modes", () => {
+  const root = join(import.meta.dirname, "../../../..");
+  const css = readFileSync(join(root, "runtime/webdeck.css"), "utf8");
+  const generated = readFileSync(join(root, "packages/deck/src/runtime.generated.ts"), "utf8");
+  assert.match(css, /\.slide img\s*\{\s*max-width:\s*100%;\s*max-height:\s*100%;\s*border-radius:\s*12px;\s*\}/);
+  assert.doesNotMatch(css, /\.slide\.center img\s*\{/);
+  assert.match(css, /body:not\(\.wd-web\) \.slide img\[data-wd-img\]\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-height:\s*0;[^}]*max-height:\s*100%;/);
+  assert.match(css, /body\.wd-web \.slide img\[data-wd-img\]\s*\{[^}]*max-height:\s*520px;/);
+  assert.ok(generated.includes("body:not(.wd-web) .slide img[data-wd-img]"), "runtime.generated.ts must be rebuilt from runtime/webdeck.css");
+});
+
+test("stripFileSlots removes unfilled data-wd-file tags without touching stored or plain images", () => {
+  const input = '## 产品\n\n<img data-wd-file="big-1" alt="超大图片">\n\n<img data-wd-img="ok-1" alt="已保存">\n\n<img src="https://example.com/a.png" alt="外链">';
+  const out = stripFileSlots(input);
+  assert.doesNotMatch(out, /data-wd-file|超大图片/);
+  assert.match(out, /data-wd-img="ok-1"/);
+  assert.match(out, /https:\/\/example\.com\/a\.png/);
 });
