@@ -235,6 +235,11 @@ export const ERRORS = {
 
   // what a file's product cards were made without (kept with the file, which was read)
   "cards.skipped": { zh: "这些列像内部信息，没有收进产品卡片：{columns}", en: "These columns look internal and were left out of the product cards: {columns}" },
+  "cards.noModel": { zh: "有 {n} 行没有型号，没有收进产品卡片。请补上型号后重新上传。", en: "Rows without a model number were left out of the product cards: {n}. Fill in their model numbers and upload the file again." },
+  "cards.skippedAndNoModel": {
+    zh: "有 {n} 行没有型号，没有收进产品卡片。请补上型号后重新上传。另外，这些列像内部信息，也没有收进产品卡片：{columns}",
+    en: "Rows without a model number were left out of the product cards: {n}. Fill in their model numbers and upload the file again. These columns also look internal and were left out: {columns}",
+  },
   "cards.adding": { zh: "正在把这些列加进产品卡片：{columns}", en: "These columns are being added to the product cards: {columns}" },
 
   // kept with an attached file that was read: the projects that include its internal columns (lib/slides/internal-choice.ts)
