@@ -13,10 +13,8 @@ import { auth } from "@/lib/auth";
 import { tryPassword, waitFor } from "@/lib/password-tries";
 import { isMemberOf } from "@/lib/tenant";
 import { pageDocUrl } from "@/lib/pages/doc";
-import { frameWrapper, keepsInBrowser, wrapperCsp } from "@/lib/pages/frame";
+import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
 import { signVisitToken } from "@/lib/pages/image-url";
-import { parseQuestions } from "@/lib/pages/survey";
-import { pagePrivacyNote } from "@/lib/privacy-note";
 import { appUrl } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
@@ -63,9 +61,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
       endpoint: `/p/${slug}/visit`, visit, version: pub.version, pollUrl: `/api/p/${slug}/version`,
       labels: zh ? { updated: "页面已更新", reload: "刷新" } : { updated: "This page was updated", reload: "Reload" },
     });
-    const src = await pageDocUrl(pub.versionId, false, DOC_TTL, pub.id);
-    const note = pagePrivacyNote({ lang, email: !!email, questions: parseQuestions(row.html).length > 0, keeps: keepsInBrowser(row.html) });
-    return framingPage(frameWrapper({ title, lang, src, ttlMs: DOC_TTL, head: tracker, answersUrl: `/p/${slug}/answers`, storeKey: deck.id, note }), wrapperCsp(new URL(appUrl("")).origin), {
+    const src = await pageDocUrl(pub.versionId, false, DOC_TTL, pub.id, undefined, { email: !!email, lang });
+    return framingPage(frameWrapper({ title, lang, src, ttlMs: DOC_TTL, head: tracker, answersUrl: `/p/${slug}/answers`, storeKey: deck.id }), wrapperCsp(new URL(appUrl("")).origin), {
       headers: { ...HEADERS, "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie" },
     });
   }

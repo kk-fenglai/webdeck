@@ -11,6 +11,23 @@ import { isZh } from "@/lib/privacy-note";
  */
 export const ON_PHONE = String.raw`function onPhone(){var ua=navigator.userAgent;return /iPhone|iPod/.test(ua)||Math.min(screen.width,screen.height)<600&&(/Android|OpenHarmony/.test(ua)||/Macintosh|X11; Linux/.test(ua)&&matchMedia("(pointer: coarse)").matches)}`;
 
+/** Same phone detection as ON_PHONE, for app-side UI behavior (e.g. Enter key on phones). */
+export function isPhoneEnv({ userAgent: ua, screenWidth, screenHeight, coarsePointer }: { userAgent: string; screenWidth: number; screenHeight: number; coarsePointer: boolean }): boolean {
+  return /iPhone|iPod/.test(ua)
+    || (Math.min(screenWidth, screenHeight) < 600
+      && (/Android|OpenHarmony/.test(ua) || (/Macintosh|X11; Linux/.test(ua) && coarsePointer)));
+}
+
+export function isPhone(): boolean {
+  if (typeof navigator === "undefined" || typeof window === "undefined") return false;
+  return isPhoneEnv({
+    userAgent: navigator.userAgent,
+    screenWidth: window.screen.width,
+    screenHeight: window.screen.height,
+    coarsePointer: window.matchMedia?.("(pointer: coarse)").matches ?? false,
+  });
+}
+
 /** Runs in the page around. In time for the paper: while a browser prints it is too late to ask. A folding phone opens and closes. */
 export const PHONE_SCRIPT = `(function(){${ON_PHONE}
 function ask(){document.getElementById("wd-phone-paper").media=onPhone()?"print":"not all"}

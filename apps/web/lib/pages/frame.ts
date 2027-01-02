@@ -1,4 +1,4 @@
-import { esc } from "@webdeck/deck";
+import { esc, TODO_MARK } from "@webdeck/deck";
 import { MOST_PAGES, PAPER_RUNTIME, UNFINISHED, unfinishedPaper } from "./paper";
 import { lastMatchIndex } from "./patch";
 import { PHONE_SCRIPT, phonePaper } from "./phone";
@@ -51,7 +51,62 @@ export const isBadgeLang = (v: unknown): v is BadgeLang => typeof v === "string"
 
 // theme-lint:off — badge drawn over the user's page, not app chrome
 const badgeCss = (lang: BadgeLang) => `span[data-wd-badge]::after{content:"${BADGE_LABELS[lang]}";position:absolute;right:6px;bottom:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none}`;
+const TODO_CSS = "<style>.wd-todo{background:#fff3bf;color:#000;border-bottom:2px solid #f0b400;padding:0 4px;border-radius:2px}</style>";
 // theme-lint:on
+
+const EMPTY_BRACES = /\{\{\s*\}\}/g;
+const SKIP_TAG = /^<(script|style|textarea|pre|code|title)(?=[\s/>])/i;
+
+/** Renders [[待补充：…]] as yellow badges (matching slides) and strips stray empty `{{}}` in visible text. Linear in input length. */
+function polishPageText(html: string): { html: string; hasTodo: boolean } {
+  if (!html.includes("[[") && !html.includes("{{")) return { html, hasTodo: false };
+  let hasTodo = false;
+  const transformText = (text: string) =>
+    text
+      .replace(TODO_MARK, (_m: string, k: string, t: string) => {
+        hasTodo = true;
+        const clean = t.replace(EMPTY_BRACES, "").trim();
+        const prefix = k === "待补充" ? (clean ? "待补充：" : "待补充") : (clean ? `${k}: ` : k);
+        return `<span class="wd-todo">${esc(prefix + clean)}</span>`;
+      })
+      .replace(EMPTY_BRACES, "");
+
+  let out = "";
+  let i = 0;
+  let lower: string | null = null;
+  const n = html.length;
+  while (i < n) {
+    const lt = html.indexOf("<", i);
+    if (lt < 0) {
+      out += transformText(html.slice(i));
+      break;
+    }
+    if (lt > i) out += transformText(html.slice(i, lt));
+    const m = SKIP_TAG.exec(html.slice(lt, lt + 12));
+    if (m) {
+      lower ??= html.toLowerCase();
+      const closeTag = `</${m[1].toLowerCase()}`;
+      const closeIdx = lower.indexOf(closeTag, lt + m[0].length);
+      if (closeIdx < 0) {
+        out += html.slice(lt);
+        break;
+      }
+      const closeEnd = html.indexOf(">", closeIdx + closeTag.length);
+      const next = closeEnd < 0 ? n : closeEnd + 1;
+      out += html.slice(lt, next);
+      i = next;
+      continue;
+    }
+    const gt = html.indexOf(">", lt + 1);
+    if (gt < 0) {
+      out += html.slice(lt);
+      break;
+    }
+    out += html.slice(lt, gt + 1);
+    i = gt + 1;
+  }
+  return { html: out, hasTodo };
+}
 
 // The frame may not navigate itself away (the wrapper frames only the app origin), so a link that leaves the document
 // opens in a new tab instead; a same-document # link stays.
@@ -73,14 +128,15 @@ export type ServedImage = { url: string; ai: boolean };
  * the line that prints it as shown, the scroll reporter and the link opener, the copy for paper, and the questions' name field and submit button when the page asks any. Whether an image is AI comes from `image`, never from the page's markup.
  * Security lives in pageHeaders.
  */
-export function pageDocument(source: string, image: (id: string) => ServedImage | null, opts: { badges: boolean; lang?: BadgeLang }): string {
-  const html = mapStoredImages(source, ({ id, tag }) => {
+export function pageDocument(source: string, image: (id: string) => ServedImage | null, opts: { badges: boolean; lang?: BadgeLang; privacyNote?: string }): string {
+  const mapped = mapStoredImages(source, ({ id, tag }) => {
     const found = image(id);
     const img = `${tagBody(strip(tag, "src"))}${found ? ` src="${esc(found.url)}"` : ""}>`;
     return opts.badges && found?.ai ? `<span data-wd-badge style="position:relative;display:inline-block">${img}</span>` : img;
   });
+  const { html, hasTodo } = polishPageText(mapped);
   const survey = /data-wd-question/i.test(html) ? `<script>${SURVEY_RUNTIME}</script>` : "";
-  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + PRINT_AS_SHOWN + REPORTER + `<script>${PAPER_RUNTIME}</script>` + survey);
+  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + (hasTodo ? TODO_CSS : "") + PRINT_AS_SHOWN + (opts.privacyNote ?? "") + REPORTER + `<script>${PAPER_RUNTIME}</script>` + survey);
 }
 
 /**

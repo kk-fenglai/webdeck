@@ -245,3 +245,13 @@ test("a layout instruction written as code is text, and one after the code still
   }
   assert.match(build("a ` tick\n<!-- .class: cover -->\nb ` tick").html, /class="slide cover"/);
 });
+
+test("empty {{}} never enters rendered slides (including inside [[待补充：…]]), while code keeps it", () => {
+  const src = "## 配置\n\n- [[待补充：{{}}工位与设备的对应关系、处理风量]]\n- 说明 {{}} 和 {{ }} 文本\n- 代码 `{{}}`\n\n```\n{{}}\n```";
+  for (const html of [build(src).html, buildForReaders(src).html]) {
+    const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+    assert.match(main, /<span class="wd-todo"[^>]*>待补充：工位与设备的对应关系、处理风量<\/span>/);
+    assert.match(main, /<code>\{\{\}\}<\/code>/);
+    assert.doesNotMatch(main.replace(/<(?:pre|code)[\s\S]*?<\/(?:pre|code)>/g, ""), /\{\{\s*\}\}/);
+  }
+});

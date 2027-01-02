@@ -11,6 +11,7 @@ import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { blockedIn } from "@/lib/pages/blocked";
 import { lockView } from "@/lib/pages/lock";
 import { currentPageVersion, loadPublication } from "@/lib/publish";
+import { hasUnpublishedChanges } from "@/lib/slides/live";
 import { htmlPlaceholders } from "@/lib/slides/placeholders";
 import { listVersions } from "@/lib/slides/versions";
 import { closedReason } from "@/lib/gate";
@@ -57,12 +58,13 @@ export default async function FreePage({ params, searchParams }: { params: Promi
     : [];
   const receipts = receiptsOfReplies(messages, await receiptsIn(deck.id, m.user.id));
   const attachmentNames = { ...files, ...Object.fromEntries(oldFiles.map((f) => [f.id, f.name])) };
-  const latest = versions[0]?.version ?? 0;
-  // Readers' emails and the link's settings are for the people who work on the page, not for viewers.
   const canEdit = can(access.level, "edit", access);
   const current = canEdit ? await currentPageVersion(deck.id) : null;
-  const live = canEdit && pub ? await loadPublication(pub.slug) : null;
-  const outdated = !!live && (latest > live.pub.version || live.title !== deck.title);
+  const live = canEdit && pub && !pub.revokedAt ? await loadPublication(pub.slug) : null;
+  const outdated = !!live && hasUnpublishedChanges(
+    { kind: "page", title: deck.title, currentVersionId: deck.currentVersionId },
+    { versionId: live.pub.versionId, markdown: live.markdown, html: live.html, data: live.data, title: live.title },
+  );
 
   return (
     <PageStudio

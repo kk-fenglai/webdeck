@@ -666,3 +666,16 @@ test("returning during the 10-minute cooldown after hitting the cap does not tri
   w.advance(2_000);
   assert.equal(w.reloads, 4, "recovers once cooldown has elapsed");
 });
+
+test("pageDocument renders [[待补充：…]] as yellow wd-todo badges and strips empty {{}} outside code/script/style/title", () => {
+  const src = `<!doctype html><html><head><title>[[待补充：标题]]</title><style>/* [[待补充：样式]] */</style></head><body><p>联系：[[待补充：电话或微信]]，[[To confirm: {{}}phone]]，[[TODO: price]]</p><p>正文 {{}} 清理</p><code>{{}} [[待补充：代码]]</code><script>const x = "[[待补充：脚本]] {{}}";</script></body></html>`;
+  const out = doc(src);
+  assert.match(out, /\.wd-todo\{[^}]*#fff3bf[^}]*#f0b400/);
+  assert.match(out, /<span class="wd-todo">待补充：电话或微信<\/span>/);
+  assert.match(out, /<span class="wd-todo">To confirm: phone<\/span>/);
+  assert.match(out, /<span class="wd-todo">TODO: price<\/span>/);
+  assert.doesNotMatch(out, /<p>[^<]*\{\{\s*\}\}/);
+  assert.match(out, /<title>\[\[待补充：标题\]\]<\/title>/);
+  assert.match(out, /<code>\{\{\}\} \[\[待补充：代码\]\]<\/code>/);
+  assert.match(out, /const x = "\[\[待补充：脚本\]\] \{\{\}\}"/);
+});

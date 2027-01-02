@@ -47,10 +47,10 @@ export const slidesPrivacyNote = (o: Omit<Recorded, "kind" | "questions" | "keep
   `<style>#wd-privacy{display:none}@media screen{body:not(.wd-present) #wd-privacy{display:block;${TEXT};padding:20px max(120px,calc(50% - 440px)) 24px;font:400 12px/1.6 var(--wd-font,system-ui),system-ui,sans-serif;letter-spacing:0;background:var(--wd-stage);color:color-mix(in srgb,var(--wd-fg) 72%,var(--wd-stage))}body.wd-web #wd-privacy{background:none;color:var(--wd-web-muted)}}@media screen and (max-width:900px){body:not(.wd-present) #wd-privacy{padding:16px 22px 20px}}</style>${element({ ...o, kind: "slides" })}`;
 
 /**
- * For frameWrapper: a strip under the frame. It is outside the page's own document, whose styles and scripts cannot
- * reach it, and takes its own room, so it covers nothing however long the page is.
+ * For the end of a published free page's body (matching slidesPrivacyNote): sits in normal flow at the foot of the
+ * page rather than pinned to the viewport, and is hidden in print.
  */
 export const pagePrivacyNote = (o: Omit<Recorded, "kind">) =>
-  // theme-lint:off — drawn beside the user's page, whose colours the wrapper cannot know
-  `<style>#wd-privacy{flex:none;${TEXT};padding:6px max(12px,calc(50% - 520px));font:400 11px/1.45 system-ui,sans-serif;background:#f4f4f2;color:#62625d;border-top:1px solid #e2e2de}@media (prefers-color-scheme:dark){#wd-privacy{background:#1c1c1b;color:#a6a6a0;border-color:#30302e}}@media print{#wd-privacy{display:none}}</style>${element({ ...o, kind: "page" })}`;
+  // theme-lint:off — drawn at the end of the user's page, whose colours we cannot assume
+  `<style>#wd-privacy{display:block;${TEXT};padding:14px max(16px,calc(50% - 520px));font:400 11px/1.55 system-ui,sans-serif;background:#f4f4f2;color:#62625d;border-top:1px solid #e2e2de}@media (prefers-color-scheme:dark){#wd-privacy{background:#1c1c1b;color:#a6a6a0;border-color:#30302e}}@media print{#wd-privacy{display:none}}</style>${element({ ...o, kind: "page" })}`;
   // theme-lint:on

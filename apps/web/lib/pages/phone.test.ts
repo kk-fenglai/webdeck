@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { frameWrapper } from "./frame";
-import { ON_PHONE } from "./phone";
+import * as phoneMod from "./phone";
+const { ON_PHONE } = phoneMod;
 
 const chrome = (system: string, mobile = "") => `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0${mobile} Safari/537.36`;
 const safari = (system: string) => `Mozilla/5.0 (${system}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Safari/605.1.15`;
@@ -50,4 +51,14 @@ test("the sentence for a phone's paper is in the page's language, and does not s
   const said = (lang: string) => /<div id="wd-phone" lang="([^"]*)" dir="ltr">([^<]*)</.exec(frameWrapper({ title: "t", lang, src: "https://app.test/doc" }))!.slice(1).join(" ");
   for (const lang of ["zh-CN", "zh"]) assert.equal(said(lang), "zh-CN 请用电脑打开这个网址，再打印。");
   for (const lang of ["en", "de", "ar"]) assert.equal(said(lang), "en To print this page, open this address on a computer.");
+});
+
+test("isPhoneEnv shares the same phone detection logic as ON_PHONE", () => {
+  const isPhoneEnv = (phoneMod as Record<string, unknown>).isPhoneEnv as (env: { userAgent: string; screenWidth: number; screenHeight: number; coarsePointer: boolean }) => boolean;
+  assert.equal(typeof isPhoneEnv, "function");
+  assert.equal(isPhoneEnv({ userAgent: safari("iPhone; CPU iPhone OS 18_7 like Mac OS X"), screenWidth: 390, screenHeight: 844, coarsePointer: true }), true);
+  assert.equal(isPhoneEnv({ userAgent: chrome(ANDROID, " Mobile"), screenWidth: 412, screenHeight: 915, coarsePointer: true }), true);
+  assert.equal(isPhoneEnv({ userAgent: chrome(LINUX), screenWidth: 390, screenHeight: 844, coarsePointer: true }), true);
+  assert.equal(isPhoneEnv({ userAgent: chrome(LINUX), screenWidth: 1366, screenHeight: 768, coarsePointer: false }), false);
+  assert.equal(isPhoneEnv({ userAgent: safari(MAC), screenWidth: 820, screenHeight: 1180, coarsePointer: true }), false);
 });

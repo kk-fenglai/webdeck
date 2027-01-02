@@ -60,12 +60,12 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
       {live ? (
         <>
           {published && (expired ? (
-            <p role="status" className="note-warn">{published === "same" ? t("已保存，链接已过期。") : t("已更新第 {n} 版，链接已过期。", { n: live.version })}</p>
+            <p role="status" className="note-warn">{published === "same" ? t("已保存，链接已过期。") : t("已更新，链接已过期。")}</p>
           ) : (
             <>
-              {published === "1" && <p className="note">{t("已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。", { n: live.version })}</p>}
-              {published === "updated" && <p className="note">{t("已更新，线上是第 {n} 版。", { n: live.version })}</p>}
-              {published === "same" && <p className="note">{t("已保存，线上仍是第 {n} 版。", { n: live.version })}</p>}
+              {published === "1" && <p className="note">{t("已发布。客户手里已打开的页面会在 60 秒内提示刷新。")}</p>}
+              {published === "updated" && <p className="note">{t("已更新。")}</p>}
+              {published === "same" && <p className="note">{t("已保存。")}</p>}
             </>
           ))}
           <section id="deck-share" className="scroll-mt-4 space-y-5">
@@ -81,7 +81,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
                   </>
                 )}
               </PublicLink>
-              {!expired && <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: live.version, a: fmtDate(live.publishedAt), b: fmtDate(live.updatedAt) })}</p>}
+              {!expired && <p className="mt-2 text-xs text-muted">{t("发布于 {a} · 最近更新 {b}", { a: fmtDate(live.publishedAt), b: fmtDate(live.updatedAt) })}</p>}
               {outdated && !expired && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
             </div>
             <div className="flex flex-wrap items-start gap-5">

@@ -7,7 +7,7 @@ export type ProjectCard = {
   updatedAt: Date; lastOpenedAt?: Date | null; lastEditedAt?: Date | null;
   ownerId: string; ownerName: string; ownerLeft: boolean; why: Why;
   departmentId: string | null; department: string | null; period: string | null; submitted: boolean;
-  published: boolean; opens: number;
+  published: boolean; revoked?: boolean; outdated?: boolean; opens: number;
 };
 export type ProjectView = "mine" | "shared";
 export type ProjectFilter = { kind?: DeckKind; departmentId?: string; period?: string };
@@ -66,7 +66,8 @@ export function projectOwner({ ownerName: name, ownerLeft, why }: ProjectCard, t
 export function projectSubtitle(card: ProjectCard, t: T): string {
   const named = card.why.via === "department" && card.why.id === card.departmentId;
   if (card.departmentId) return [named ? null : card.department, card.period, t(card.submitted ? "已提交" : "草稿")].filter(Boolean).join(" · ");
-  return card.published ? t("已发布 · 打开 {n} 次", { n: card.opens }) : t("草稿");
+  if (card.published) return t(card.outdated ? "有改动没发布 · 打开 {n} 次" : "已发布 · 打开 {n} 次", { n: card.opens });
+  return t(card.revoked ? "已撤回" : "草稿");
 }
 
 /** At most this many cards are shown after the view and filters are applied. */
