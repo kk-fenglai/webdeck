@@ -111,8 +111,8 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
             onPointerDown={startResize} onPointerMove={resize} onPointerUp={endResize} onPointerCancel={endResize}
             onDoubleClick={() => { setToolsW(TOOLS_W); localStorage.removeItem(TOOLS_W_KEY); }}
             className={`absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize touch-none lg:block after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:transition-colors hover:after:bg-line-strong ${dragging ? "after:bg-line-strong" : ""}`} />
-          <div className="no-scrollbar shrink-0 overflow-x-auto p-3">
-            <div className="lang w-max" role="group" aria-label={t("工具")}>
+          <div className="shrink-0 p-3">
+            <div className="lang studio-tabs" role="group" aria-label={t("工具")}>
               {panels.map((p) => (
                 <button key={p.key} type="button" aria-pressed={p.key === active?.key} onClick={() => onPanel(p.key)}>{p.label}</button>
               ))}

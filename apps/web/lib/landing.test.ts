@@ -34,9 +34,18 @@ async function home(lang: Lang, signIn: string, select: () => unknown = db.selec
 }
 
 const WORDS = {
-  zh: { signIn: "登录", start: "免费开始", have: "已有账号？登录", signUp: "注册", enter: "进入工作台", kept: ["试一试", "去试试", "注册试用"] },
-  en: { signIn: "Sign in", start: "Start free", have: "Have an account? Sign in", signUp: "Sign up", enter: "Open workspace", kept: ["Try it", "Try it", "Try it free"] },
+  zh: { signIn: "登录", start: "免费开始", have: "已有账号？登录", signUp: "注册", enter: "进入工作台", free: "目前免费，不用绑卡。", kept: ["试一试", "去试试", "注册试用"] },
+  en: { signIn: "Sign in", start: "Start free", have: "Have an account? Sign in", signUp: "Sign up", enter: "Open workspace", free: "Free for now. No card needed.", kept: ["Try it", "Try it", "Try it free"] },
 } as const;
+const withBilling = async <T>(enabled: string | undefined, fn: () => Promise<T>) => {
+  const prev = process.env.BILLING_ENABLED;
+  if (enabled === undefined) delete process.env.BILLING_ENABLED;
+  else process.env.BILLING_ENABLED = enabled;
+  try { return await fn(); } finally {
+    if (prev === undefined) delete process.env.BILLING_ENABLED;
+    else process.env.BILLING_ENABLED = prev;
+  }
+};
 for (const lang of ["zh", "en"] as const) {
   const w = WORDS[lang];
   const outside = [[w.signIn, "/login"], [w.start, "/login?mode=register"], [w.start, "/login?mode=register"], [w.start, "/login?mode=register"], [w.have, "/login"], [w.signIn, "/login"], [w.signUp, "/login?mode=register"]];
@@ -46,6 +55,23 @@ for (const lang of ["zh", "en"] as const) {
     const page = await home(lang, "");
     assert.deepEqual(gettingIn(page.to("/login")), outside);
     assert.deepEqual([page.to("/home"), page.html.includes(w.enter), page.asked], [[], false, 0]);
+  });
+
+  test(`${lang}: free notice shows next to Start free only when signed out and billing() is off`, async () => {
+    const freeOff = await withBilling(undefined, () => home(lang, ""));
+    assert.equal(freeOff.html.split(w.free).length - 1, 1, "shown once when signed out and billing is off");
+    const heroIdx = freeOff.html.indexOf("hero-cta");
+    const freeIdx = freeOff.html.indexOf(w.free);
+    assert.ok(heroIdx > -1 && freeIdx > heroIdx && freeIdx - heroIdx < 400, "placed beside the hero Start free CTA");
+
+    const billingOn = await withBilling("1", () => home(lang, ""));
+    assert.equal(billingOn.html.includes(w.free), false, "hidden when billing() is on");
+
+    const signedInOff = await withBilling(undefined, async () => home(lang, await session(2)));
+    assert.equal(signedInOff.html.includes(w.free), false, "hidden when signed in and billing() is off");
+
+    const signedInOn = await withBilling("1", async () => home(lang, await session(2)));
+    assert.equal(signedInOn.html.includes(w.free), false, "hidden when signed in and billing() is on");
   });
 
   test(`${lang}: signed in, every button for getting in opens the workspace, once in each place, and the page does not say who it is`, async () => {

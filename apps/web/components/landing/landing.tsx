@@ -70,11 +70,11 @@ const FOOT = [
   { title: "账号", links: [{ label: "登录", href: LOGIN }, { label: "注册", href: SIGNUP }], signedIn: [{ label: "进入工作台", href: WORKSPACE }] },
 ];
 
-export function Landing({ guides, signedIn }: { guides: GuideCard[]; signedIn: boolean }) {
+export function Landing({ guides, signedIn, freeNow }: { guides: GuideCard[]; signedIn: boolean; freeNow: boolean }) {
   useEffect(initPage, []);
   return (
     <main className="landing relative min-h-screen bg-(--bg) font-sans text-(--ink)">
-      <Hero signedIn={signedIn} />
+      <Hero signedIn={signedIn} freeNow={freeNow} />
       <About signedIn={signedIn} />
       <Stats />
       <Services />
@@ -171,7 +171,7 @@ function LangSwitch() {
   );
 }
 
-function Hero({ signedIn }: { signedIn: boolean }) {
+function Hero({ signedIn, freeNow }: { signedIn: boolean; freeNow: boolean }) {
   const t = useT();
   return (
     <section id="hero" className="hero">
@@ -189,6 +189,7 @@ function Hero({ signedIn }: { signedIn: boolean }) {
         <h1><span>{t("一句话生成，")}</span>{t("一个链接发出。")}</h1>
         <p>{t(HERO)}</p>
         <div className="hero-cta"><Enter signedIn={signedIn} href={SIGNUP} label="免费开始" /></div>
+        {!signedIn && freeNow && <p className="hero-free">{t("目前免费，不用绑卡。")}</p>}
       </div>
       <div className="hero-facts" role="list" aria-label={t("产品特点")}>
         {FACTS.map((f) => (

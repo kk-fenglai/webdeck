@@ -51,6 +51,8 @@ html[lang="zh-CN"] [class*="tracking-"] { letter-spacing: 0; }
 .lang button { height: 36px; border-radius: 9999px; padding: 0 12px; font-size: 14px; font-weight: 600; letter-spacing: -0.08px; color: #5d5d5d; cursor: pointer; }
 .lang button:hover { color: #0d0d0d; }
 .lang button[aria-pressed="true"], .lang button[aria-checked="true"] { background: #f3f3f3; color: #0d0d0d; }
+.lang.studio-tabs { width: 100%; }
+.lang.studio-tabs button { flex: 1 1 auto; min-width: 0; padding: 0 6px; font-size: 13px; white-space: nowrap; text-align: center; }
 
 /* ---------- app primitives (dashboard, editor, settings…) ---------- */
 @layer components {
