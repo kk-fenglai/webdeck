@@ -13,6 +13,7 @@ import { PublishPanel } from "./publish-panel";
 import { AnalyticsPanel } from "./analytics-panel";
 import { TranslationsPanel } from "./translations-panel";
 import { loadDeckData } from "@/lib/slides/store";
+import { signDeckImages } from "@/lib/slides/images";
 import { liveIsOutdated } from "@/lib/slides/live";
 import { listVersions } from "@/lib/slides/versions";
 import { closedReason } from "@/lib/gate";
@@ -45,7 +46,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   const initialQuery = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
   const watermark = await watermarkFor(m.user, access);
 
-  const [data, messages, linked, versions, [pub], [dept], [owner], lock] = await Promise.all([
+  const [data, messages, linked, versions, [pub], [dept], [owner], lock, images] = await Promise.all([
     loadDeckData(deck.id),
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
@@ -54,6 +55,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
     lockView(deck, m.user.id),
+    signDeckImages(deck.id),
   ]);
 
   // Names for attachments of older messages whose file is no longer linked, and for editors of values.
@@ -99,6 +101,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
         attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
       }))}
       files={files}
+      images={images}
       internal={canEdit ? await internalColumnsOf(deck.id) : {}}
       people={people}
       me={m.user.id}

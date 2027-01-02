@@ -8,6 +8,7 @@ import { watermarkFor } from "@/lib/slides/watermark";
 import { newNonce, sealSlides } from "@/lib/slides/seal";
 import { renderPdf } from "@/lib/slides/pdf";
 import { CONTINUED } from "@/lib/slides/pdf-client";
+import { pdfDeckImages } from "@/lib/slides/images";
 import { pictureLoader } from "@/lib/slides/pictures";
 import { logFailure } from "@/lib/errors";
 import { msg, type Refused } from "@/lib/i18n/errors";
@@ -37,7 +38,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const started = Date.now();
   let made: Awaited<ReturnType<typeof renderPdf>>;
   try {
-    made = await renderPdf(sealSlides(html, newNonce()), pictureLoader(), signal);
+    const { html: pdfHtml, loadPicture } = await pdfDeckImages(html, deck.id, pictureLoader(), { signal });
+    made = await renderPdf(sealSlides(pdfHtml, newNonce()), loadPicture, signal);
   } catch (e) {
     logFailure("pdf export", e, { deck: deck.id, ms: Date.now() - started });
     // the error itself, not signal.aborted: the time can run out while the browser of a failed export closes

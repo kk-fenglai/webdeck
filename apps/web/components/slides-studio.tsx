@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Check, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
+import { hydrateSlideImages } from "@/lib/pages/slots";
 import type { PreviewEdit, Unfit } from "@/components/deck-preview";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
@@ -91,6 +92,8 @@ export type StudioProps = {
   messages: StudioMessage[];
   /** fileId → name for files still attached to the report (deck_sources). */
   files: Record<string, string>;
+  /** imageId → signed `/api/pages/img/[token]` URL for photos stored on this deck. */
+  images: Record<string, string>;
   /** fileId → the columns of an attached spreadsheet that look internal; empty for a viewer. */
   internal: Record<string, InternalColumns>;
   /** userId → display name, for manual-edit marks. */
@@ -217,20 +220,25 @@ export function SlidesStudio(props: StudioProps) {
   const replacing = turn !== null || restoring;
 
   // Text can be edited in place by whoever may edit and may select text in the preview; not while a turn streams.
+  const [images, setImages] = useState(props.images);
+  useEffect(() => {
+    setImages((prev) => ({ ...prev, ...props.images }));
+  }, [props.images]);
   const editable = canEdit && canDownload;
   const shownMarkdown = turn ? previewMarkdown(markdown, turn.slides, turn.slideIndex) : markdown;
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
     try {
-      return { ...buildDeck(shownMarkdown, { for: "studio", meta: { title: deck.title, lang: deck.lang, theme: theme.slug }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn, themeCss: () => theme.css }), md: shownMarkdown };
+      const built = buildDeck(shownMarkdown, { for: "studio", meta: { title: deck.title, lang: deck.lang, theme: theme.slug }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn, themeCss: () => theme.css });
+      return { ...built, html: hydrateSlideImages(built.html, images), md: shownMarkdown };
     } catch (e) {
       return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[], md: shownMarkdown };
     }
-  }, [shownMarkdown, shownData, files, theme, deck.title, deck.lang, props.brand, editable, turn]);
+  }, [shownMarkdown, shownData, files, images, theme, deck.title, deck.lang, props.brand, editable, turn]);
 
   // Throttle iframe reloads while slides stream in.
   // The page and what it was built from travel together, so the preview knows what it shows.
-  const look = useMemo(() => JSON.stringify([shownData, files, theme.slug, props.brand, deck.title, deck.lang, turn !== null]), [shownData, files, theme, props.brand, deck.title, deck.lang, turn]);
+  const look = useMemo(() => JSON.stringify([shownData, files, images, theme.slug, props.brand, deck.title, deck.lang, turn !== null]), [shownData, files, images, theme, props.brand, deck.title, deck.lang, turn]);
   const [shown, setShown] = useState({ html: build.html, md: build.md, look });
   const lastSwap = useRef(0);
   useEffect(() => {
@@ -516,6 +524,7 @@ export function SlidesStudio(props: StudioProps) {
           } else if (ev.event === "done") {
             finished = true;
             turnStop.onTurnTerminal();
+            if (payload.images) setImages((prev) => ({ ...prev, ...payload.images }));
             draft.replaced(payload.markdown, payload.mark, "ai");
             setData(payload.data);
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);

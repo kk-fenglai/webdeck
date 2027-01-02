@@ -412,3 +412,48 @@ test("mock slides stream handles short follow-ups after a clarifying question (y
     assert.match(out, /<reply>[\s\S]+<\/reply>/, `short decline should include reply: ${instruction}`);
   }
 });
+
+test("slides prompts explain how to place uploaded images and preserve existing ones", () => {
+  for (const prompt of [REPORT_SYSTEM, PAGE_SYSTEM]) {
+    assert.match(prompt, /data-wd-file/);
+    assert.match(prompt, /data-wd-img/);
+    assert.match(prompt, /image="yes"/);
+  }
+});
+
+test("runTurn resolves uploaded data-wd-file slots in slides into data-wd-img before saving", async () => {
+  const seen: { files: string[]; generate: boolean }[] = [];
+  const io: TurnIo = {
+    stream: async function* () {
+      yield slide('# 封面\n\n<img data-wd-file="img-1" alt="产品照片">');
+      yield "<reply>已放好照片</reply>";
+      yield end();
+    },
+    resolveImages: async (o) => {
+      seen.push({ files: [...o.files], generate: o.generate });
+      return {
+        html: o.html.replace('data-wd-file="img-1"', 'data-wd-img="stored-img-1"'),
+        generated: 0, uploaded: 1, leftover: 0, over: 0, failed: 0, used: [],
+      };
+    },
+    save: async (t) => {
+      assert.deepEqual(t.slides, ['# 封面\n\n<img data-wd-img="stored-img-1" alt="产品照片">']);
+      return { versionId: "v1", markdown: t.slides.join("\n\n---\n\n"), data: { values: {}, charts: {} }, notices: [] };
+    },
+    reply: async () => {},
+    log: async () => {},
+    whyNotStart: async () => null,
+    charge: async () => null,
+    cards: async () => [],
+  };
+  const outcome = await runTurn({
+    deck: { id: "deck-1", orgId: "org-1", theme: "default", lang: "zh-CN", title: "产品册", markdown: "" } as typeof decks.$inferSelect,
+    org: { id: "org-1", name: "小王家具厂", brand: {}, settings: {} } as typeof orgs.$inferSelect,
+    userId: "user-1", turnId: "m-1", message: "把照片放第一页", slideIndex: null, uiLang: "zh",
+    slides: [], page: true, stored: [], data: { values: {}, charts: {} },
+    sources: [{ id: "img-1", name: "product.jpg", kind: "image", pages: [], sheets: null }],
+    mayAsk: true, signal: new AbortController().signal,
+  }, io);
+  assert.equal(outcome.status, "saved");
+  assert.deepEqual(seen, [{ files: ["img-1"], generate: false }]);
+});

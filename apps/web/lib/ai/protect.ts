@@ -24,7 +24,7 @@ export const hasWords = (sent: string) => sent.replace(MARKER, "").trim() !== ""
  * change it. {{v:key}} and {{chart:key}} are slides' data placeholders: every language renders them from the same published numbers.
  */
 export const NOT_WORDS = [
-  /\[\[[^\]]*\]\]/, /\{\{(?:src|v|chart):[^}]*\}\}/, /\]\([^)]*\)/, /`[^`]*`/,
+  /<[iI][mM][gG]\b[^>]*>/, /\[\[[^\]]*\]\]/, /\{\{(?:src|v|chart):[^}]*\}\}/, /\]\([^)]*\)/, /`[^`]*`/,
   /https?:\/\/\S+/, /\bwww\.[^\s<>()[\]|*`，。；：、！？（）「」《》【】]+/, /[\w.+%-]{1,64}@[\w-]+(?:\.[\w-]+)+/,
 ].map((r) => r.source).join("|");
 const PROTECT = new RegExp(`${NOT_WORDS}|\\*\\*|\\d[\\d.,%]*\\s?(?:mm|cm|m|kg|g|pcs|sets|USD|EUR|€|\\$|¥)?`, "g");

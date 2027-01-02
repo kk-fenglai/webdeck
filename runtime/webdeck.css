@@ -58,7 +58,7 @@ html.wd-measuring .slide > pre { flex-shrink: 0; }
 .slide table { border-collapse: collapse; font-size: 24px; width: 100%; }
 .slide th, .slide td { text-align: start; padding: 12px 16px; border-bottom: 1px solid color-mix(in srgb, var(--wd-fg) 15%, transparent); }
 .slide th { color: var(--wd-muted); font-weight: 600; }
-.slide img { max-width: 100%; max-height: 100%; border-radius: 12px; }
+.slide img { max-width: 100%; max-height: 520px; width: auto; height: auto; object-fit: contain; align-self: flex-start; border-radius: 12px; }
 
 /* layouts */
 .slide.cover { justify-content: center; }
@@ -69,6 +69,7 @@ html.wd-measuring .slide > pre { flex-shrink: 0; }
   background: var(--wd-accent); border-radius: 4px;
 }
 .slide.center { justify-content: center; align-items: center; text-align: center; }
+.slide.center img { align-self: center; }
 /* its first line would be above the top edge (fromTop) */
 body:not(.wd-web) .slide.wd-top { justify-content: flex-start !important; }
 /* the scrolling page has its own heights on a screen, and is slides again on paper */

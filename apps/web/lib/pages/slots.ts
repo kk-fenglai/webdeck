@@ -130,3 +130,13 @@ export function mapStoredImages(html: string, fn: (img: StoredImage) => string):
     return id ? fn({ id, tag }) : tag;
   });
 }
+
+/** Browser-safe: injects `src` URLs into stored `<img data-wd-img="...">` tags; leaves unmapped tags untouched. */
+export function hydrateSlideImages(html: string, urls: Record<string, string>, o: { stripNotes?: boolean } = {}): string {
+  const hydrated = mapStoredImages(html, ({ id, tag }) => {
+    const url = urls[id];
+    if (!url) return tag;
+    return `${tagBody(strip(tag, "src"))} src="${url.replace(/"/g, "&quot;")}">`;
+  });
+  return o.stripNotes ? withoutImageNotes(hydrated) : hydrated;
+}

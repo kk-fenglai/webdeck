@@ -14,3 +14,9 @@ test("a chart placeholder is one locked token", () => {
   assert.equal(lockProtected("{{chart:trend_2026}}", locked), "⟦0⟧");
   assert.deepEqual(locked, ["{{chart:trend_2026}}"]);
 });
+
+test("stored image tags survive translation untouched", () => {
+  const locked: string[] = [];
+  assert.equal(lockProtected('<img data-wd-img="img-123" alt="产品照片">', locked), "⟦0⟧");
+  assert.deepEqual(locked, ['<img data-wd-img="img-123" alt="产品照片">']);
+});

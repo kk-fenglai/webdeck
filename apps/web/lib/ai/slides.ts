@@ -46,6 +46,11 @@ Numbers
 - Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons, and do not add steps, warnings or advice that neither the sources nor the employee gave.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
 
+Images
+- Never write an image URL or data: URL in a slide.
+- Every uploaded photo appears in the source files as <file id="FILE_ID" name="…" image="yes">. To place it on a slide, write <img data-wd-file="FILE_ID" alt="brief description"> on its own line, using the exact FILE_ID from that <file> tag.
+- Never invent a FILE_ID; use only IDs of <file … image="yes"> entries from the source files. When revising slides, keep any existing <img data-wd-img="…"> tag and its data-wd-img attribute unless the instruction asks to remove or replace it.
+
 Voice
 - Write like an experienced export manager writing to a buyer they respect.
 - Every claim you make yourself carries its fact: a number, a certificate, a named customer, a date. If you have no fact, cut the claim or write a [[TODO: …]] placeholder.
@@ -228,6 +233,13 @@ const MOCK_SLIDE_SHORT_NO = /^(?:不用|不用了|先不改|不改了|算了|不
 async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   // Cite the first attached spreadsheet, so a matching local sample file verifies like real output.
   const sheetFile = o.sources.find((f) => f.sheets?.length);
+  const imgFile = o.sources.find((f) => f.kind === "image");
+  const imgTag = imgFile ? `\n\n<img data-wd-file="${imgFile.id.replace(/"/g, "&quot;")}" alt="${(imgFile.name ?? "photo").replace(/"/g, "&quot;")}">` : "";
+  const withImg = (slideMd: string) => {
+    if (!imgTag) return slideMd;
+    const notesAt = slideMd.search(/\r?\n\?\?\?(?:\r?\n|$)/);
+    return notesAt >= 0 ? `${slideMd.slice(0, notesAt)}${imgTag}${slideMd.slice(notesAt)}` : `${slideMd}${imgTag}`;
+  };
   const fromCard = mockCard(o);
   const written = JSON.stringify({ ...MOCK_DATA, values: [...MOCK_DATA.values, ...fromCard.values] });
   const data = sheetFile ? written.replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : written;
@@ -247,7 +259,7 @@ async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
         ? reply("目前使用的是默认排版，需要我帮你修改这页幻灯片吗？", "It currently uses the default layout. Would you like me to update the slide?")
         : reply("当前幻灯片包含封面和正文内容，没有修改任何页面。", "The deck currently has its existing slides, and no changes were made."))
       : o.slideIndex === null
-        ? `<lang>zh-CN</lang>\n<data>${data}</data>\n${[...MOCK_SLIDES, ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n${reply(`已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。`, `The first draft is ready: conclusion, revenue, customers, risks and next steps. The reason for the lost customers and the top three customers' share are marked to be filled in; the revenue figures come from ${cited}.`)}`
-        : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n${reply(`已按要求改了第 ${o.slideIndex + 1} 页。`, `Slide ${o.slideIndex + 1} is changed as you asked.`)}`;
+        ? `<lang>zh-CN</lang>\n<data>${data}</data>\n${[...MOCK_SLIDES.map((s, i) => (i === 0 ? withImg(s) : s)), ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n${reply(`已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。`, `The first draft is ready: conclusion, revenue, customers, risks and next steps. The reason for the lost customers and the top three customers' share are marked to be filled in; the revenue figures come from ${cited}.`)}`
+        : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${withImg(o.markdown.trim())}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n${reply(`已按要求改了第 ${o.slideIndex + 1} 页。`, `Slide ${o.slideIndex + 1} is changed as you asked.`)}`;
   for (let i = 0; i < text.length; i += MOCK_CHUNK) yield text.slice(i, i + MOCK_CHUNK);
 }
