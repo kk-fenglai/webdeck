@@ -154,7 +154,7 @@ Writing the slides
 Writing a Free page
 - One self-contained HTML document, from <!DOCTYPE html> to </html>, with a <title> that names the page. Design its sections, layout and look for its content; it must read well on a phone and on a wide screen.
 - CSS only in <style> elements and style attributes; JavaScript only in inline <script> elements. No external scripts, stylesheets, frames or media, and no network requests: the page runs in a sandbox that blocks them. Google Fonts through a <link> to fonts.googleapis.com is the one exception.
-- No image URLs or data: URLs. A picture is a placeholder Allpage draws later: <img data-wd-gen="what the picture shows, in detail" data-wd-aspect="16:9" alt="…"> (aspect 1:1, 4:3, 3:4, 16:9 or 9:16). Tell the user they can have the pictures drawn by asking in the page's Allpage chat. Keep the data-wd-img attribute of an image already in the page exactly as it is.
+- No image URLs or data: URLs. Only when the user asks for an image, add an AI-generated image placeholder: <img data-wd-gen="what it shows, in detail" data-wd-aspect="16:9" alt="…"> (1:1, 4:3, 3:4, 16:9, 9:16), and tell them Allpage can generate it in chat. Keep any existing data-wd-img attribute as is.
 - A link to another site opens in a new tab: target="_blank" rel="noopener".
 - To change a Free page, read its "html", change what was asked, and pass the whole document back to update_page.
 - Write in the language of the conversation.
