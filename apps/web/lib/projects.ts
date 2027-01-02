@@ -1,5 +1,6 @@
 import type { T } from "@/lib/i18n/core";
 import type { DeckKind } from "@/lib/kinds";
+import { publishState } from "@/lib/slides/live";
 import type { Why } from "@/lib/slides/permissions";
 
 export type ProjectCard = {
@@ -7,7 +8,7 @@ export type ProjectCard = {
   updatedAt: Date; lastOpenedAt?: Date | null; lastEditedAt?: Date | null;
   ownerId: string; ownerName: string; ownerLeft: boolean; why: Why;
   departmentId: string | null; department: string | null; period: string | null; submitted: boolean;
-  published: boolean; opens: number;
+  published: boolean; revoked?: boolean; outdated?: boolean; opens: number;
 };
 export type ProjectView = "mine" | "shared";
 export type ProjectFilter = { kind?: DeckKind; departmentId?: string; period?: string };
@@ -62,11 +63,21 @@ export function projectOwner({ ownerName: name, ownerLeft, why }: ProjectCard, t
   return { owner, why: whyWords(why, t) };
 }
 
-/** Filed work shows its department, period and whether it was submitted; anything else, whether its link is out. The department is left out when projectOwner names it. */
+function linkStatus(card: Pick<ProjectCard, "published" | "revoked" | "outdated" | "opens">, t: T): string {
+  switch (publishState(card)) {
+    case "outdated": return t("有改动没发布 · 打开 {n} 次", { n: card.opens });
+    case "published": return t("已发布 · 打开 {n} 次", { n: card.opens });
+    case "revoked": return t("已撤回");
+    case "draft": return t("草稿");
+  }
+}
+
+/** Filed work shows its department, period and submission or link status; anything else shows its link status. The department is left out when projectOwner names it. */
 export function projectSubtitle(card: ProjectCard, t: T): string {
   const named = card.why.via === "department" && card.why.id === card.departmentId;
-  if (card.departmentId) return [named ? null : card.department, card.period, t(card.submitted ? "已提交" : "草稿")].filter(Boolean).join(" · ");
-  return card.published ? t("已发布 · 打开 {n} 次", { n: card.opens }) : t("草稿");
+  const status = card.departmentId && card.submitted ? t("已提交") : linkStatus(card, t);
+  if (card.departmentId) return [named ? null : card.department, card.period, status].filter(Boolean).join(" · ");
+  return status;
 }
 
 /** At most this many cards are shown after the view and filters are applied. */

@@ -1,7 +1,12 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { DeckData } from "@webdeck/deck";
+import { senderOf } from "@/lib/author";
 import { db } from "@/lib/db";
-import { deckActivity, decks, departments, members, publications, users, visits } from "@/lib/db/schema";
+import { deckActivity, deckCharts, decks, deckValues, deckVersions, departments, members, orgs, publications, users, visits } from "@/lib/db/schema";
+import { publishedCompany, publishedTitle } from "@/lib/public-html";
 import { reachFor } from "@/lib/slides/permissions";
+import { hasUnpublishedChanges } from "@/lib/slides/live";
 import type { Membership } from "@/lib/tenant";
 import type { ProjectCard } from "@/lib/projects";
 
@@ -34,18 +39,71 @@ export async function loadProjects(m: Membership): Promise<ProjectCard[]> {
       // The team list shows colleagues the address of everyone in it, and of nobody who has left.
       ownerName: r.owner?.trim() || (r.ownerIn && r.ownerEmail) || "", ownerLeft: !r.ownerIn, why: reached.get(r.id)!.why,
       departmentId: r.departmentId, department: r.department, period: r.period, submitted: Boolean(r.submittedAt),
-      published: Boolean(r.pub && !r.revokedAt), opens: 0,
+      published: Boolean(r.pub && !r.revokedAt), revoked: Boolean(r.pub && r.revokedAt), opens: 0,
     };
   });
 }
 
-/** Fills the open counts of the published projects among the cards about to be shown. */
+/** Fills the open counts and unpublished-changes status of the published projects among the cards about to be shown. */
 export async function withOpens(cards: ProjectCard[]): Promise<ProjectCard[]> {
-  const ids = cards.filter((c) => c.published).map((c) => c.id);
+  const published = cards.filter((c) => c.published);
+  const ids = published.map((c) => c.id);
   if (ids.length === 0) return cards;
-  const rows = await db.select({ deckId: publications.deckId, opens: count(visits.id) })
-    .from(publications).innerJoin(visits, eq(visits.publicationId, publications.id))
-    .where(inArray(publications.deckId, ids)).groupBy(publications.deckId);
-  const opens = new Map(rows.map((r) => [r.deckId, Number(r.opens)]));
-  return cards.map((c) => (opens.has(c.id) ? { ...c, opens: opens.get(c.id)! } : c));
+  const slideIds = published.filter((c) => c.kind === "slides").map((c) => c.id);
+  const currentVersion = alias(deckVersions, "current_version");
+  const [openRows, liveRows, valueRows, chartRows] = await Promise.all([
+    db.select({ deckId: publications.deckId, opens: count(visits.id) })
+      .from(publications).innerJoin(visits, eq(visits.publicationId, publications.id))
+      .where(inArray(publications.deckId, ids)).groupBy(publications.deckId),
+    db.select({
+      deckId: decks.id, kind: decks.kind, title: decks.title, theme: decks.theme,
+      customerName: decks.customerName, currentVersionId: decks.currentVersionId,
+      orgName: orgs.name, orgBrand: orgs.brand,
+      liveVersionId: publications.versionId,
+      liveData: deckVersions.data, liveSlideTitles: deckVersions.slideTitles,
+      // Compare markdown/HTML in SQL and extract only head metadata so full HTML/markdown (~4 MB for 60 projects) is never transferred.
+      markdownDiff: sql<boolean>`${decks.markdown} IS DISTINCT FROM ${deckVersions.markdown}`,
+      pageHtmlDiff: sql<boolean>`coalesce(${currentVersion.html}, '') IS DISTINCT FROM ${deckVersions.html}`,
+      liveHtmlTag: sql<string | null>`substring(${deckVersions.html} from '<html[^>]*>')`,
+      liveTitleTag: sql<string | null>`substring(${deckVersions.html} from '(?i)<title[^>]*>[^<]*</title>')`,
+      liveOgDesc: sql<string | null>`substring(${deckVersions.html} from '<meta property="og:description" content="[^"]*">')`,
+      liveOgSite: sql<string | null>`substring(${deckVersions.html} from '<meta property="og:site_name" content="[^"]*">')`,
+    })
+      .from(publications)
+      .innerJoin(decks, eq(decks.id, publications.deckId))
+      .innerJoin(orgs, eq(orgs.id, decks.orgId))
+      .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId))
+      .leftJoin(currentVersion, eq(currentVersion.id, decks.currentVersionId))
+      .where(inArray(publications.deckId, ids)),
+    slideIds.length
+      ? db.select({ deckId: deckValues.deckId, key: deckValues.key, data: deckValues.data }).from(deckValues).where(inArray(deckValues.deckId, slideIds))
+      : [],
+    slideIds.length
+      ? db.select({ deckId: deckCharts.deckId, key: deckCharts.key, data: deckCharts.data }).from(deckCharts).where(inArray(deckCharts.deckId, slideIds))
+      : [],
+  ]);
+  const opens = new Map(openRows.map((r) => [r.deckId, Number(r.opens)]));
+  const dataByDeck = new Map<string, DeckData>();
+  for (const id of slideIds) dataByDeck.set(id, { values: {}, charts: {} });
+  for (const r of valueRows) dataByDeck.get(r.deckId)!.values[r.key] = r.data;
+  for (const r of chartRows) dataByDeck.get(r.deckId)!.charts[r.key] = r.data;
+  const outdated = new Map<string, boolean>();
+  for (const r of liveRows) {
+    const company = senderOf({ name: r.orgName, brand: r.orgBrand }) ?? "Allpage";
+    if (r.kind === "slides") {
+      const liveHead = [r.liveHtmlTag, r.liveTitleTag, r.liveOgDesc, r.liveOgSite, "</head>"].filter(Boolean).join("");
+      outdated.set(r.deckId, hasUnpublishedChanges(
+        { kind: "slides", title: r.title, theme: r.theme, customerName: r.customerName, company, brand: r.orgBrand, markdown: "", data: dataByDeck.get(r.deckId) ?? { values: {}, charts: {} } },
+        { versionId: r.liveVersionId, markdown: r.markdownDiff ? "\0" : "", html: liveHead, data: r.liveData },
+      ));
+    } else {
+      const liveTitle = publishedTitle({ kind: "page", html: r.liveTitleTag ?? "", slideTitles: r.liveSlideTitles }, r.title);
+      const liveCompany = publishedCompany({ kind: "page", html: "", slideTitles: r.liveSlideTitles }, company);
+      outdated.set(r.deckId, hasUnpublishedChanges(
+        { kind: "page", title: r.title, html: "", company },
+        { versionId: r.liveVersionId, html: r.pageHtmlDiff ? "\0" : "", title: liveTitle, company: liveCompany },
+      ));
+    }
+  }
+  return cards.map((c) => (c.published ? { ...c, opens: opens.get(c.id) ?? c.opens, outdated: outdated.get(c.id) ?? false } : c));
 }

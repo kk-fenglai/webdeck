@@ -114,9 +114,9 @@ for (const kind of KINDS) {
     await w.press("Publish update");
     assert.match(await online(), /Second/);
     const after = await opened(kind, "lin", { published: "1" });
-    assert.match(after.root().textContent, /^Published v2\./);
+    assert.match(after.root().textContent, /^Published\./);
     assert.ok(!after.root().textContent.includes(STALE));
-    assert.ok(after.tab.scrolled().some((t) => t.startsWith("Published v2.")), "the answer is brought into view");
+    assert.ok(after.tab.scrolled().some((t) => t.startsWith("Published.")), "the answer is brought into view");
   });
 
   test(`${kind}: an update leaves settings somebody is in the middle of as they are, not saved and not lost`, async () => {

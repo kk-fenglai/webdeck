@@ -121,8 +121,8 @@ for (const kind of ["slides", "page"] as const) {
     assert.equal(closedReason(await linkOf(id)), "expired");
 
     for (const [lang, expiredWord, openWord, liveWord] of [
-      ["zh", "链接已过期", "拿到链接的人都能打开", "线上版本"],
-      ["en", "Link expired", "Anyone with the link can open it", "Live: v"],
+      ["zh", "链接已过期", "拿到链接的人都能打开", "发布于 "],
+      ["en", "Link expired", "Anyone with the link can open it", "Published "],
     ] as const) {
       for (const canManage of [true, false]) {
         const view = await opened(id, SHANGHAI, { lang, outdated: true, canManage });
@@ -249,10 +249,20 @@ test("slides: updating an expired link does not leave a 'Published' studio notic
   assert.equal(resolveStudioQuery("slides", params).notice, null, "closing dialog must not show Published notice");
 
   for (const [lang, expected] of [
-    ["zh", "已更新第 2 版，链接已过期。"],
-    ["en", "Updated to v2, but the link has expired."],
+    ["zh", "已更新，链接已过期。"],
+    ["en", "Updated, but the link has expired."],
   ] as const) {
     const view = await opened(id, SHANGHAI, { lang, published: params.published });
     assert.ok(view.text.includes(expected), `${lang}: publish panel should still report updated-but-expired`);
+    assert.doesNotMatch(view.text, /第 \d+ 版|\bv\d+\b/, `${lang}: must not show version numbers in publish panel`);
+  }
+
+  // Also verify live published banners (published="1", "updated", "same") never show version numbers
+  await db.update(publications).set({ expiresAt: null }).where(eq(publications.deckId, id));
+  for (const status of ["1", "updated", "same", undefined] as const) {
+    for (const lang of ["zh", "en"] as const) {
+      const view = await opened(id, SHANGHAI, { lang, published: status });
+      assert.doesNotMatch(view.text, /第 \d+ 版|\bv\d+\b/, `${lang} published=${status}: must not show version numbers`);
+    }
   }
 });

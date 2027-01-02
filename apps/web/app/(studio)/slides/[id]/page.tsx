@@ -14,14 +14,13 @@ import { PublishPanel } from "./publish-panel";
 import { AnalyticsPanel } from "./analytics-panel";
 import { TranslationsPanel } from "./translations-panel";
 import { loadDeckData } from "@/lib/slides/store";
-import { liveIsOutdated } from "@/lib/slides/live";
+import { hasUnpublishedChanges } from "@/lib/slides/live";
 import { listVersions } from "@/lib/slides/versions";
 import { closedReason } from "@/lib/gate";
 import { outdatedLangs } from "@/lib/slides/translations";
 import { markOf, publishMark } from "@/lib/slides/draft";
 import { slidePlaceholders } from "@/lib/slides/placeholders";
 import { lockView } from "@/lib/pages/lock";
-import { parseTheme } from "@webdeck/deck";
 import { shareUrl } from "@/lib/urls";
 import { SlidesStudio } from "@/components/slides-studio";
 import { themeCss } from "@webdeck/deck/theme-css";
@@ -80,7 +79,10 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   const [liveVersion] = canEdit && live
     ? await db.select({ markdown: deckVersions.markdown, html: deckVersions.html, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, live.versionId)).limit(1)
     : [];
-  const outdated = !!liveVersion && liveIsOutdated({ kind: "slides", title: deck.title, theme: parseTheme(deck.theme), customerName: deck.customerName, company: senderOf(m.org) ?? "Allpage", brand: m.org.brand, markdown: deck.markdown, data }, liveVersion);
+  const outdated = !!liveVersion && hasUnpublishedChanges(
+    { kind: "slides", title: deck.title, theme: deck.theme, customerName: deck.customerName, company: senderOf(m.org) ?? "Allpage", brand: m.org.brand, markdown: deck.markdown, data },
+    liveVersion,
+  );
   // a version kept beside the draft can be newer than the one the draft came from
   const current = versions.find((v) => v.id === deck.currentVersionId) ?? versions[0];
 

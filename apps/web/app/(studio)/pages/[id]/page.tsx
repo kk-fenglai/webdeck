@@ -12,10 +12,10 @@ import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { blockedIn } from "@/lib/pages/blocked";
 import { lockView } from "@/lib/pages/lock";
 import { currentPageVersion, loadPublication } from "@/lib/publish";
+import { hasUnpublishedChanges } from "@/lib/slides/live";
 import { htmlPlaceholders } from "@/lib/slides/placeholders";
 import { listVersions } from "@/lib/slides/versions";
 import { closedReason } from "@/lib/gate";
-import { liveIsOutdated } from "@/lib/slides/live";
 import { shareUrl } from "@/lib/urls";
 import { PageStudio } from "@/components/page-studio";
 import { publishPage, revokePageLink, savePageLink } from "@/app/(admin)/pages/actions";
@@ -63,7 +63,10 @@ export default async function FreePage({ params, searchParams }: { params: Promi
   const canEdit = can(access.level, "edit", access);
   const current = canEdit ? await currentPageVersion(deck.id) : null;
   const live = canEdit && pub && !pub.revokedAt ? await loadPublication(pub.slug) : null;
-  const outdated = !!live && liveIsOutdated({ kind: "page", title: deck.title, html: current?.html ?? "", company: senderOf(m.org) ?? "Allpage" }, live);
+  const outdated = !!live && hasUnpublishedChanges(
+    { kind: "page", title: deck.title, html: current?.html ?? "", company: senderOf(m.org) ?? "Allpage" },
+    live,
+  );
 
   return (
     <PageStudio

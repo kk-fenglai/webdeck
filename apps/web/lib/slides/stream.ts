@@ -28,6 +28,14 @@ const langEvent = (tag: LangTag, code: string): ReportEvent => ({ type: tag === 
 const LANG = /<(lang|reply-lang)>[ \t]*([\w-]*)[ \t]*(?:<\/\1>|$)\s*/gm;
 /** One of these longer than this was never closed. */
 const MAX_LANG = 40;
+/** Empty `{{}}` braces outside code blocks never belong in slide Markdown. */
+const EMPTY_BRACES = /\{\{\s*\}\}/g;
+function stripEmptyBraces(md: string): string {
+  return md
+    .split(/(```[\s\S]*?```|`[^`\n]*`)/g)
+    .map((part, idx) => (idx % 2 ? part : part.replace(EMPTY_BRACES, "")))
+    .join("");
+}
 
 const KEY = /^[\w.-]+$/;
 const OPS = ["sum", "diff", "product", "pct_change", "ratio", "avg"];
@@ -156,7 +164,7 @@ export class ReportStreamParser {
       // a language tag written inside a slide or the reply is still no text for a reader
       const langs = [...body.matchAll(LANG)].map((m) => langEvent(m[1] as LangTag, m[2]));
       const text = body.replace(LANG, "").trim();
-      return [...langs, tag === "slide" ? { type: "slide", index: this.slides++, markdown: text } : { type: "reply", text }];
+      return [...langs, tag === "slide" ? { type: "slide", index: this.slides++, markdown: stripEmptyBraces(text) } : { type: "reply", text }];
     }
     try {
       // the model is told to send only what is new, so it often leaves out the list it has nothing for

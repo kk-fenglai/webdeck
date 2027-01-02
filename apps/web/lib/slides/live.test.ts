@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDeck } from "../../../../packages/deck/src/markdown";
 import type { DeckData, DeckValue } from "../../../../packages/deck/src/data";
-import { liveIsOutdated } from "./live";
+import * as liveMod from "./live";
+const { liveIsOutdated } = liveMod;
 
 const value = (n: number): DeckValue => ({ key: "a", label: "a", value: n, source: null, edited: null });
 const data = (n: number): DeckData => ({ values: { a: value(n) }, charts: {} });
@@ -26,4 +27,17 @@ test("changed company name leaves both slides and free pages behind", () => {
   assert.equal(liveIsOutdated({ ...draft, company: "New Co" }, liveWithCompany), true);
   assert.equal(liveIsOutdated({ kind: "page", title: "Offer", html: "<p>x</p>", company: "Old Co" }, { html: "<p>x</p>", title: "Offer", company: "Old Co" }), false);
   assert.equal(liveIsOutdated({ kind: "page", title: "Offer", html: "<p>x</p>", company: "New Co" }, { html: "<p>x</p>", title: "Offer", company: "Old Co" }), true);
+});
+
+test("hasUnpublishedChanges handles both slides and free pages from one helper", () => {
+  const fn = (liveMod as Record<string, unknown>).hasUnpublishedChanges as (d: unknown, l: unknown) => boolean;
+  assert.equal(typeof fn, "function");
+  assert.equal(fn(draft, live), false);
+  assert.equal(fn({ ...draft, markdown: "# 改过\n" }, live), true);
+  const pageLive = { versionId: "v1", markdown: "", html: "<!DOCTYPE html><title>民宿介绍</title><p>368</p>", data: null, slideTitles: ["民宿介绍", "民宿介绍"] };
+  assert.equal(fn({ kind: "page", title: "民宿介绍", currentVersionId: "v1" }, pageLive), false);
+  assert.equal(fn({ kind: "page", title: "民宿介绍", currentVersionId: "v2" }, pageLive), true);
+  assert.equal(fn({ kind: "page", title: "民宿新标题", currentVersionId: "v1" }, pageLive), true);
+  assert.equal(fn({ kind: "page", title: "民宿介绍", html: pageLive.html, currentVersionId: "v2" }, pageLive), false);
+  assert.equal(fn({ kind: "page", title: "民宿介绍", html: "<!DOCTYPE html><title>民宿介绍</title><p>500</p>", currentVersionId: "v1" }, pageLive), true);
 });

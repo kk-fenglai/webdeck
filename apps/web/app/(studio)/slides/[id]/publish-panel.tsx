@@ -15,6 +15,7 @@ import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-fo
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { endOfDay, linkFields } from "@/lib/form-fields";
 import { langLabel } from "@/lib/langs";
+import { publishState } from "@/lib/slides/live";
 import type { OutdatedLangs } from "@/lib/slides/translations";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
@@ -50,6 +51,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
   const endsWithinDay = !!pub?.expiresAt && pub.expiresAt.getTime() !== endOfDay(fields.expiresAt, timeZone)?.getTime();
   const slides = deck.kind !== "page";
   const live = pub && !pub.revokedAt ? pub : null;
+  const state = publishState({ published: Boolean(live), revoked: Boolean(pub?.revokedAt), outdated });
   const expired = !!live && closedReason(live) === "expired";
   const today = dayIn(timeZone, new Date());
   const url = pub ? shareUrl(pub.slug) : null;
@@ -60,11 +62,11 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
   const mailBody = `Hi${deck.customerName ? " " + deck.customerName : ""},\n\nPlease find our slides here: ${url ? shareUrl(pub!.slug, "em") : ""}\n\nIt opens on any phone, no download needed.\n`;
 
   const pressed = published && (expired
-    ? (published === "same" ? t("已保存，链接已过期。") : t("已更新第 {n} 版，链接已过期。", { n: pub?.version ?? 0 }))
-    : published === "1" ? t("已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。", { n: pub?.version ?? 0 })
-    : published === "updated" ? t("已更新，线上是第 {n} 版。", { n: pub?.version ?? 0 })
-    : published === "same" ? t("已保存，线上仍是第 {n} 版。", { n: pub?.version ?? 0 }) : null);
-  const showedBanner = !!live && !outdated && !!pressed;
+    ? (published === "same" ? t("已保存，链接已过期。") : t("已更新，链接已过期。"))
+    : published === "1" ? t("已发布。客户手里已打开的页面会在 60 秒内提示刷新。")
+    : published === "updated" ? t("已更新。")
+    : published === "same" ? t("已保存。") : null);
+  const showedBanner = state === "published" && !!pressed;
   /** What to know before publishing, beside the button that does. */
   const warnings = (
     <>
@@ -83,7 +85,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
 
   return (
     <div className="group space-y-5 px-5 py-5">
-      {live && outdated && (
+      {state === "outdated" && (
         <SaveForm key="update" save={actions.publish.bind(null, timeZone)} fields={{}} labels={{}} className="space-y-3">
           {!expired ? (
             <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface py-3 pl-4 pr-3">
@@ -96,7 +98,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
           {warnings}
         </SaveForm>
       )}
-      {showedBanner && <Said key={`${published} ${live.version}`} className={expired ? "note-warn" : "note"}>{pressed}</Said>}
+      {showedBanner && live && <Said key={`${published} ${live.version}`} className={expired ? "note-warn" : "note"}>{pressed}</Said>}
       {live ? (
         <section key="link" id="deck-share" className="flex scroll-mt-4 flex-col gap-5 sm:flex-row">
           <div className="min-w-0 flex-1">
@@ -112,9 +114,9 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
           </div>
         </section>
       ) : (
-        <Said key={pub?.revokedAt ? "revoked" : "new"}>
-          <div className="text-[17px] font-semibold">{t(pub?.revokedAt ? "链接已撤回" : "还没有发布")}</div>
-          <p className="mt-1 text-sm text-muted">{t(pub?.revokedAt ? "重新发布会沿用同一个短链接，之前发给客户的链接会恢复可用。" : "发布后得到一个短链接和二维码，复制到 WhatsApp 或邮件里就能发。")}</p>
+        <Said key={state === "revoked" ? "revoked" : "new"}>
+          <div className="text-[17px] font-semibold">{t(state === "revoked" ? "链接已撤回" : "还没有发布")}</div>
+          <p className="mt-1 text-sm text-muted">{t(state === "revoked" ? "重新发布会沿用同一个短链接，之前发给客户的链接会恢复可用。" : "发布后得到一个短链接和二维码，复制到 WhatsApp 或邮件里就能发。")}</p>
         </Said>
       )}
 
@@ -164,7 +166,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
             <CopyButton text={`${deck.title}\n\n${mailBody}`} label={t("复制邮件内容")} className="btn-ghost h-9 px-4" />
           </div>
         )}
-        {live && !expired && <p>{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: live.version, a: fmtDate(live.publishedAt), b: fmtDate(live.updatedAt) })}</p>}
+        {live && !expired && <p>{t("发布于 {a} · 最近更新 {b}", { a: fmtDate(live.publishedAt), b: fmtDate(live.updatedAt) })}</p>}
         {live && <p>{t("展会、名片、样品箱上都能贴。扫码打开计为「二维码」来源。")}</p>}
         {!slides && <p>{t("页面底部有一行说明，告诉打开的人会记录哪些访问信息。")}</p>}
         {slides && <div className="grid gap-6 sm:grid-cols-2">
