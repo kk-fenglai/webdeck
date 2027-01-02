@@ -168,9 +168,8 @@ at("a number typed for a slide that is gone holds nothing up", async () => {
   const s = await sits();
   await s.types("6o");
   await s.leavesField();
-  await s.tab.press("Advanced");
   s.tab.replies.push(true);
-  await s.tab.press("Delete slide");
+  await s.tab.press("Delete slide 2");
   await s.tab.press("Present");
   assert.ok(await s.until(() => s.left.length > 0), s.tab.text());
 });
