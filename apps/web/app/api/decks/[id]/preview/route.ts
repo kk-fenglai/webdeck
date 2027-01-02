@@ -9,6 +9,7 @@ import { pageDocUrl } from "@/lib/pages/doc";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
 import { accessFor, requireLevel } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
+import { hydrateDeckHtml, inlineDeckImages } from "@/lib/slides/images";
 import { protectHtml } from "@/lib/slides/sharing";
 import { watermarkFor } from "@/lib/slides/watermark";
 import { appUrl } from "@/lib/urls";
@@ -49,7 +50,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     markdown = t.markdown; l = lang;
   }
   const html = await draftForReaders({ ...deck, lang: l, markdown }, m.org, { sources: download && req.nextUrl.searchParams.get("sources") === "1" });
-  if (download) return htmlDownload(html, `${deck.title || "slides"}.html`);
+  if (download) return htmlDownload(await inlineDeckImages(html, deck.id, { stripNotes: true }), `${deck.title || "slides"}.html`);
+  const hydrated = await hydrateDeckHtml(html, deck.id, { ttlMs: PREVIEW_DOC_TTL, stripNotes: true });
   const watermark = await watermarkFor(m.user, access);
-  return slidesResponse(protectHtml(html, { viewOnly: !canDownload, watermark }), { headers: { "cache-control": "private, no-store" } });
+  return slidesResponse(protectHtml(hydrated, { viewOnly: !canDownload, watermark }), { headers: { "cache-control": "private, no-store" } });
 }

@@ -3,6 +3,7 @@ import { buildDeck, splitSlides } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { requireProject } from "@/lib/tenant";
 import { levelFor } from "@/lib/slides/permissions";
+import { hydrateDeckHtml } from "@/lib/slides/images";
 import { loadDeckData } from "@/lib/slides/store";
 import { framingPage, ownPage, slidesResponse } from "@/lib/html-response";
 import { pageDocUrl } from "@/lib/pages/doc";
@@ -51,5 +52,5 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     data,
     themeCss,
   });
-  return slidesResponse(html, { headers: { "cache-control": CACHE } });
+  return slidesResponse(await hydrateDeckHtml(html, deck.id, { ttlMs: 60 * 60_000, stripNotes: true }), { headers: { "cache-control": CACHE } });
 }

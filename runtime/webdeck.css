@@ -69,6 +69,30 @@ html.wd-measuring .slide > pre { flex-shrink: 0; }
   background: var(--wd-accent); border-radius: 4px;
 }
 .slide.center { justify-content: center; align-items: center; text-align: center; }
+/* uploaded photos in 16:9 modes (present, read/PDF, cover) shrink to the slide's remaining height while keeping aspect ratio,
+   down to a legible floor so text-heavy slides scroll in present mode and paginate in PDF instead of crushing the photo to 0px */
+body:not(.wd-web) .slide:has(> img[data-wd-img]) > :not(img[data-wd-img]),
+body:not(.wd-web) .slide.split > .col:has(> img[data-wd-img]) > :not(img[data-wd-img]) { flex-shrink: 0; }
+body:not(.wd-web) .slide img[data-wd-img] {
+  flex: 0 1 auto; min-height: 180px; min-width: 0; width: auto; height: auto;
+  max-width: 100%; max-height: 100%; object-fit: contain; align-self: flex-start;
+}
+body:not(.wd-web) .slide.center img[data-wd-img] { align-self: center; }
+body:not(.wd-web) .slide:not(.wd-long).split:has(img[data-wd-img]) { grid-template-rows: minmax(0, 1fr); align-content: stretch; align-items: stretch; }
+body:not(.wd-web) .slide:not(.wd-long).split:has(> h2):has(img[data-wd-img]) { grid-template-rows: auto minmax(0, 1fr); }
+body:not(.wd-web) .slide:not(.wd-long).split > .col:has(> img[data-wd-img]) { display: flex; flex-direction: column; min-height: 0; }
+@media print {
+  .slide:has(> img[data-wd-img]) > :not(img[data-wd-img]),
+  .slide.split > .col:has(> img[data-wd-img]) > :not(img[data-wd-img]) { flex-shrink: 0; }
+  .slide img[data-wd-img] {
+    flex: 0 1 auto; min-height: 180px; min-width: 0; width: auto; height: auto;
+    max-width: 100%; max-height: 100%; object-fit: contain; align-self: flex-start;
+  }
+  .slide.center img[data-wd-img] { align-self: center; }
+  .slide.split:has(img[data-wd-img]) { grid-template-rows: minmax(0, 1fr); align-content: stretch; align-items: stretch; }
+  .slide.split:has(> h2):has(img[data-wd-img]) { grid-template-rows: auto minmax(0, 1fr); }
+  .slide.split > .col:has(> img[data-wd-img]) { display: flex; flex-direction: column; min-height: 0; }
+}
 /* its first line would be above the top edge (fromTop) */
 body:not(.wd-web) .slide.wd-top { justify-content: flex-start !important; }
 /* the scrolling page has its own heights on a screen, and is slides again on paper */
@@ -111,6 +135,7 @@ body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
      slide ends without room for the page number. The columns start right below the heading, also in a theme that centres them. */
   body.wd-present .slide.split.wd-long { grid-template-rows: minmax(min-content, 0) auto; align-items: normal; }
   body.wd-present .slide.wd-long > * { flex-shrink: 0; }
+  body.wd-present .slide.wd-long img[data-wd-img] { flex-shrink: 0; max-height: 520px; }
   body.wd-present .slide.wd-no-before::before, body.wd-present .slide.wd-no-after::after { display: none !important; }
   body.wd-present .wd-below.wd-on {
     all: unset; display: block; cursor: pointer; position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 10;
@@ -194,6 +219,8 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   body.wd-web .slide th, body.wd-web .slide td { border-bottom-color: var(--wd-web-line); }
   body.wd-web .slide.split { gap: 24px clamp(32px, 6vw, 96px); }
   body.wd-web .slide.center h2 { max-width: none; }
+  body.wd-web .slide img[data-wd-img] { max-height: 520px; width: auto; height: auto; object-fit: contain; align-self: flex-start; }
+  body.wd-web .slide.center img[data-wd-img] { align-self: center; }
   body.wd-web .wd-chart { max-width: 820px; }
   body.wd-web .wd-chart figcaption { font-size: 13px; color: var(--wd-web-muted); }
 

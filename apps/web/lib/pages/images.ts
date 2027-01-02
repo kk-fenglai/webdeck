@@ -1,4 +1,4 @@
-import { logFailure } from "@/lib/errors";
+import { logFailure, UserError } from "@/lib/errors";
 import { checkImage } from "./image-bytes";
 import { fillSlots, findSlots, type Aspect, type Slot } from "./slots";
 import { msg, type Message } from "@/lib/i18n/errors";
@@ -70,7 +70,7 @@ function realIo({ deck, userId, turnId }: Ctx): ImageIo {
  * `used` is what each drawn picture that is now in the page took, null for one that came without saying.
  * With `generate: false` (no time left in the turn) nothing is drawn. `leftover` can be drawn in a later turn, `over` never.
  */
-export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal; onProgress?: (done: number, total: number) => void }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; over: number; failed: number; used: (Usage | null)[] }> {
+export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal; onProgress?: (done: number, total: number) => void; onError?: (reason: Message) => void }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; over: number; failed: number; used: (Usage | null)[] }> {
   const slots = findSlots(o.html);
   const gens = slots.filter((s) => s.kind === "gen");
   const files = slots.filter((s) => s.kind === "file");
@@ -108,6 +108,7 @@ export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<
       return [s, s.kind === "gen" ? await draw(s) : await copy(s.fileId)];
     } catch (e) {
       logFailure("page image", e, { deck: o.deck.id, image: s.kind });
+      if (e instanceof UserError) o.onError?.(e.said);
       return [s, null];
     } finally {
       if (s.kind === "gen") o.onProgress?.(++drawn, batch.length);

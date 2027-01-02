@@ -23,10 +23,24 @@ import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from ".
 import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
 import { completedTurns } from "./turn";
 import { TurnAborted } from "@/lib/pages/lock";
-import { msg, type Message } from "@/lib/i18n/errors";
+import { resolveImages } from "@/lib/pages/images";
+import { findSlots, stripFileSlots } from "@/lib/pages/slots";
+import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
 const HISTORY_TURNS = 10;
 export { MAX_MESSAGE } from "@/lib/message-limit";
+
+function slideImageNote(failed: number, errors: Message[], lang: Lang): string {
+  const reasons = [...new Set(errors.map((e) => sentence(lang, e)))];
+  if (lang === "zh") {
+    return reasons.length
+      ? `${failed} 张照片没有放上（${reasons.join("；")}）。`
+      : `${failed} 张照片没有放上。`;
+  }
+  return reasons.length
+    ? `${failed} photo${failed === 1 ? "" : "s"} could not be placed (${reasons.join("; ")}).`
+    : `${failed} photo${failed === 1 ? "" : "s"} could not be placed.`;
+}
 
 export type TurnEvent = Exclude<ReportEvent, { type: "error" | "lang" | "replyLang" }>
   /** The model started writing a part; a slide's index is its place in the turn, as on the slide event. */
@@ -42,8 +56,8 @@ export type TurnOutcome =
   | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
-export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; cards: typeof loadApprovedCards };
-const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, whyNotStart, charge: chargeTurn, cards: loadApprovedCards };
+export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; cards: typeof loadApprovedCards; resolveImages?: typeof resolveImages };
+const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, whyNotStart, charge: chargeTurn, cards: loadApprovedCards, resolveImages };
 
 /**
  * Writes one turn: picks the reviewed product cards the instruction is about, streams the model, checks and saves
@@ -193,9 +207,37 @@ export async function runTurn(o: {
         await io.reply({ deckId: deck.id, slideIndex, reply: asked, userId, lockToken: o.lockToken });
         return { status: "replied", reply: asked };
       }
+      let slides = draft.slides;
+      if (slides.some((s) => findSlots(s).some((slot) => slot.kind === "file"))) {
+        let sep = "\n<!-- wd-slide-sep -->\n";
+        while (slides.some((s) => s.includes(sep))) sep = `\n<!-- wd-slide-sep-${Math.random().toString(36).slice(2)} -->\n`;
+        const imageErrors: Message[] = [];
+        const resolved = await (io.resolveImages ?? resolveImages)({
+          deck: { id: deck.id, orgId: org.id }, userId, turnId,
+          html: slides.join(sep), files: new Set(o.sources.map((s) => s.id)), generate: false, signal,
+          onError: (reason) => imageErrors.push(reason),
+        });
+        if (signal.aborted) return { status: "aborted" };
+        slides = resolved.html.split(sep);
+        if (resolved.failed > 0) {
+          slides = slides.map(stripFileSlots);
+          const note = slideImageNote(resolved.failed, imageErrors, noticeLang);
+          const prev = slideIndex === null ? o.slides : [o.slides[slideIndex] ?? ""];
+          const unchanged = prev.length > 0 && slides.length === prev.length
+            && slides.every((s, i) => s.trim() === (prev[i] ?? "").trim())
+            && !draft.values.length && !draft.charts.length;
+          if (unchanged) {
+            o.onEvent?.({ type: "reply", text: note });
+            await io.reply({ deckId: deck.id, slideIndex, reply: note, userId, lockToken: o.lockToken });
+            return { status: "replied", reply: note };
+          }
+          draft.reply = [note, draft.reply].filter(Boolean).join("\n\n");
+          o.onEvent?.({ type: "reply", text: draft.reply });
+        }
+      }
       let receipt: Receipt | null = null;
-      const work = { ...readOf(o.sources), wrote: wordsIn(slidesText(draft.slides.join("\n\n---\n\n"))).length };
-      const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, noticeLang, rejected: draft.rejected,
+      const work = { ...readOf(o.sources), wrote: wordsIn(slidesText(slides.join("\n\n---\n\n"))).length };
+      const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides, values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, noticeLang, rejected: draft.rejected,
         userText: said.join("\n"), lockToken: o.lockToken,
         pay: async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "slides", cost, work }); },
       });
