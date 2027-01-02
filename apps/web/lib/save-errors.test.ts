@@ -2,7 +2,8 @@
 // the write; everything the person or the model wrote carries MARK, so any quote of it shows.
 import "./connector/test-env";
 import "./extract/test-reader";
-import { migrated } from "./db/test-db";
+import { COMMIT } from "./db/relay";
+import { migrated, relay } from "./db/test-db";
 import test, { afterEach, before, mock } from "node:test";
 import assert from "node:assert/strict";
 import { format } from "node:util";
@@ -112,13 +113,13 @@ for (const kind of ["slides", "page"] as const) for (const how of ["constraint",
   if (how === "constraint") test(`${kind}: a connection lost while committing is not reported as "not saved"`, async () => {
     const { id, turn } = await KINDS[kind]();
     const { versions } = await stored(id);
-    const real = db.transaction.bind(db) as (fn: (tx: never) => Promise<unknown>) => Promise<unknown>;
-    mock.method(db, "transaction", async (fn: (tx: never) => Promise<unknown>) => { await real(fn); throw new Error("Connection terminated: MARK"); });
-    const { result, log } = await logged(() => turn());
+    relay.fault = { how: "cut", on: COMMIT };
+    const { result, log } = await logged(() => turn()).finally(() => { relay.fault = null; });
     assert.ok(result.status === "failed");
     assert.doesNotMatch(JSON.stringify(result.message) + log, LEAK);
     assert.match(sentence("zh", result.message), /不能确定.*刷新/);
-    assert.match(sentence("en", result.message), /can't tell.*Refresh/);
+    assert.match(sentence("en", result.message), /can't tell.*refresh/);
+    assert.match(log, /commit not confirmed/);
     assert.equal((await stored(id)).versions, versions + 1);
   });
 

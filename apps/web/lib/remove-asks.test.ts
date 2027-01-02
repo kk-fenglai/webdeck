@@ -3,7 +3,9 @@
 // container that can be listened to. What the buttons look like, and the browser's own dialog, are not covered here.
 import "./extract/test-reader";
 import { ask, project, routes, who } from "./test-turns";
-import test, { before, beforeEach } from "node:test";
+import { BEGIN, COMMIT } from "./db/relay";
+import { relay } from "./db/test-db";
+import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,6 +14,7 @@ import { AttachmentChips, sourceList, useSources, type Sources } from "@/compone
 import { useInternalColumns } from "@/components/studio/internal-columns";
 import { db } from "./db";
 import { blobs, deckSources, knowledgeFiles } from "./db/schema";
+import { msg } from "./i18n/errors";
 
 const DELETED = /deleted for good/, KEPT = /itself is not deleted/;
 /** The questions the person was asked, and what they do about each: the answer, after anything that happens meanwhile. */
@@ -52,16 +55,17 @@ async function open(kind: "slides" | "page", files: Record<string, string>) {
     return new Response(text, { status });
   }) as typeof fetch;
   const none = {};
-  let now!: Sources;
+  let now!: Sources, internal!: ReturnType<typeof useInternalColumns>;
   function Studio() {
-    now = useSources({ deckId: id, space: "s", initial: files, internal: useInternalColumns(id, none) });
+    internal = useInternalColumns(id, none);
+    now = useSources({ deckId: id, space: "s", initial: files, internal });
     return null;
   }
   const listened = { nodeType: 9, nodeName: "#document", addEventListener() {}, removeEventListener() {} };
   const root = client.createRoot({ nodeType: 1, nodeName: "DIV", tagName: "DIV", namespaceURI: "http://www.w3.org/1999/xhtml", ownerDocument: listened, addEventListener() {}, removeEventListener() {} } as unknown as Element);
   await act(async () => root.render(createElement(Studio)));
   const screen = () => renderToStaticMarkup(createElement("div", null, createElement(AttachmentChips, { sources: now, writing: false, of: kind }), sourceList({ sources: now, canEdit: true, writing: false, of: kind })));
-  return { id, now: () => now, does: (what: () => unknown) => act(async () => { await what(); }), screen };
+  return { id, now: () => now, internal: () => internal, does: (what: () => unknown) => act(async () => { await what(); }), screen };
 }
 /** A file added to the composer: still on its way until `arrive`. */
 async function uploading(s: Awaited<ReturnType<typeof open>>, name: string) {
@@ -162,4 +166,46 @@ test("it changes between the question and the answer: they are asked again, told
   assert.match(asked[0], KEPT);
   assert.match(asked[1], /^Not removed yet[^]*deleted for good/);
   assert.deepEqual([s.screen(), await attached(s.id), await stays(f)], [before, [f], true]);
+});
+
+for (const kind of ["slides", "page"] as const) test(`${kind}: removed and the answer lost, it is not said to be still there; certainly not removed, it is; and removing it again ends well`, async () => {
+  const f = await file("报价.csv"), s = await open(kind, { [f]: "报价.csv" });
+  mock.method(console, "error", () => {});
+  const press = async () => { answers = [() => true]; await s.does(() => s.now().remove(f)); };
+  // the first request only asks what would become of the file
+  let sent = 0;
+  const second = (on: RegExp) => { sent = 0; relay.meanwhile = { on: BEGIN, run: async () => { if (++sent === 2) relay.fault = { how: "cut", on }; } }; };
+  const NOT = /was not removed, and the AI can still read it/, UNSURE = /can(?:'|&#x27;)t tell whether this was done/;
+  second(/delete from "deck_sources"/);
+  await press();
+  relay.fault = relay.meanwhile = null;
+  assert.match(s.screen(), NOT);
+  assert.deepEqual([await attached(s.id), await stays(f)], [[f], true]);
+  second(COMMIT);
+  await press();
+  relay.fault = relay.meanwhile = null;
+  assert.match(s.screen(), UNSURE);
+  assert.doesNotMatch(s.screen(), NOT);
+  assert.deepEqual([await attached(s.id), await stays(f)], [[], false]);
+  await press();
+  assert.match(s.screen(), /AI/);
+  assert.doesNotMatch(s.screen(), UNSURE);
+  assert.ok(!(f in s.now().files));
+  mock.restoreAll();
+});
+
+test("a removal, a choice about internal columns or an upload that no answer came to, or that the host broke off, is not said to have failed", async () => {
+  const f = await file("报价.csv"), s = await open("slides", { [f]: "报价.csv" }), route = globalThis.fetch;
+  for (const reply of [async () => { throw new TypeError("Failed to fetch"); }, async () => new Response("An error occurred", { status: 504 })]) {
+    globalThis.fetch = reply as unknown as typeof fetch;
+    await s.does(() => s.now().remove(f));
+    assert.match(s.screen(), /can(?:'|&#x27;)t tell whether this was done/);
+    await s.does(() => s.internal().choose([f], true));
+    assert.deepEqual(s.internal().error, msg("step.unknown"));
+  }
+  globalThis.fetch = (async () => Response.json({ error: msg("source.choice") }, { status: 409 })) as typeof fetch;
+  await s.does(() => s.internal().choose([f], true));
+  assert.deepEqual(s.internal().error, msg("source.choice"), "the server says that it did not keep it");
+  globalThis.fetch = (async (url: string, init: RequestInit) => { if (url.endsWith("/files")) throw new TypeError("Failed to fetch"); return route(url, init); }) as typeof fetch;
+  assert.deepEqual((await uploaded(s, "a.csv")).error, msg("step.unknown"));
 });

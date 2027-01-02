@@ -7,7 +7,8 @@ import { SettingsRow, SettingsSection, smallBtn } from "@/components/settings-li
 import { createApiToken, disconnectApp, revokeApiToken } from "@/app/(admin)/settings/token-actions";
 import { connectWith, signInWith } from "@/lib/connector/connect";
 import type { T } from "@/lib/i18n/core";
-import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import { sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 /** `latest`: of several, the one used last. */
 export type AppRow = { id: string; app: string; space: string; createdAt: string; lastUsedAt: string | null; latest: boolean };
@@ -47,6 +48,7 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
   const [name, setName] = useState("");
   const [fresh, setFresh] = useState<string | null>(null);
   const [error, setError] = useState<Message | null>(null);
+  const [appError, setAppError] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
 
   const create = async (e: React.FormEvent) => {
@@ -54,7 +56,7 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
     if (busy || !name.trim()) return;
     setBusy(true);
     setError(null);
-    const r = await createApiToken(space, name).catch(() => ({ ok: false as const, error: msg("project.create") }));
+    const r = await createApiToken(space, name).catch((e) => ({ ok: false as const, error: noAnswer(e, "token.unknown") }));
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     setFresh(r.token);
@@ -63,13 +65,16 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
   };
   const revoke = async (id: string) => {
     if (!window.confirm(t("撤销后，用这个令牌接入的应用立刻不能再访问。确定撤销？"))) return;
-    await revokeApiToken(id);
+    setError(null);
+    try { await revokeApiToken(id); } catch (e) { setError(noAnswer(e, "step.unknown")); return; }
     router.refresh();
   };
 
   const end = async (row: AppRow) => {
     if (!window.confirm(beforeDisconnect(t, row))) return;
-    await disconnectApp(row.id);
+    setAppError(null);
+    const r = await disconnectApp(row.id).catch((e) => ({ ok: false as const, error: noAnswer(e, "step.unknown") }));
+    if (!r.ok) { setAppError(r.error); return; }
     router.refresh();
   };
 
@@ -90,6 +95,7 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
           <button type="button" className={smallBtn} onClick={() => void end(a)}>{t("断开")}</button>
         </SettingsRow>
       ))}
+      {appError && <p role="alert" className="note-warn my-3">{sentence(lang, appError)}</p>}
       <details className="py-3">
         <summary className="cursor-pointer text-sm text-text">{t("用访问令牌连接")}{tokens.length > 0 && ` (${tokens.length})`}</summary>
         <p className="mt-1 text-[13px] leading-[1.5] text-muted">{t("给不能登录的应用用。类型选 Streamable HTTP。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}</p>

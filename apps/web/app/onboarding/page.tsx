@@ -7,6 +7,7 @@ import { currentMembership, currentUser } from "@/lib/tenant";
 import Link from "next/link";
 import { SubmitButton } from "@/components/client";
 import { Field } from "@/components/ui";
+import { msg, sentence } from "@/lib/i18n/errors";
 import { getI18n } from "@/lib/i18n/server";
 import { loginUrl, onboardingUrl, safeNext } from "@/lib/next-path";
 import { switchSpace } from "@/app/(admin)/space-actions";
@@ -14,7 +15,7 @@ import { unusedSince } from "@/lib/unused-account";
 import { changeAccount, haveAccount, joinTeam } from "./actions";
 import { CompanyForm } from "./company-form";
 
-type Params = { searchParams: Promise<{ invite?: string; next?: string }> };
+type Params = { searchParams: Promise<{ invite?: string; next?: string; unsure?: string }> };
 
 export async function generateMetadata({ searchParams }: Params) {
   const { invite } = await searchParams;
@@ -26,12 +27,12 @@ const TEXT = "mt-4 text-[14px] leading-[1.55] text-muted wrap-anywhere";
 
 /** Making a company, or answering an invitation. Whoever comes with an invitation, whatever became of it, is never asked to make a company. */
 export default async function Onboarding({ searchParams }: Params) {
-  const { invite, next } = await searchParams;
+  const { invite, next, unsure } = await searchParams;
   const token = invite === undefined ? null : String(invite);
   const user = await currentUser();
   if (!user) redirect(loginUrl(token === null ? onboardingUrl(next) : `/onboarding?invite=${encodeURIComponent(token)}`));
   if (token === null && (await currentMembership())) redirect(safeNext(next));
-  const { t } = await getI18n();
+  const { lang, t } = await getI18n();
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
@@ -45,7 +46,7 @@ export default async function Onboarding({ searchParams }: Params) {
             <p className={TEXT}>{t("一个公司一个空间。你将成为管理员，之后可以邀请业务员。")}</p>
             <CompanyForm userName={user.name ?? ""} next={safeNext(next)} />
           </>
-        ) : await answer(token, user)}
+        ) : await answer(token, user, unsure !== undefined && <p role="alert" className="note-warn mt-6">{sentence(lang, msg("step.unknown"))}</p>)}
       </div>
     </main>
   );
@@ -64,7 +65,7 @@ async function newAccount(user: { id: string; email: string | null }, on: { next
   );
 }
 
-async function answer(token: string, user: { id: string; email: string | null; name: string | null }): Promise<ReactNode> {
+async function answer(token: string, user: { id: string; email: string | null; name: string | null }, note: ReactNode): Promise<ReactNode> {
   const { t } = await getI18n();
   const found = await findInvite(db, token, user);
   const org = found.org && givenName(found.org);
@@ -83,6 +84,7 @@ async function answer(token: string, user: { id: string; email: string | null; n
     <>
       <h1 className="mt-2 text-[24px] font-normal">{t("加入")} <span className="font-semibold">{org ?? "Allpage"}</span></h1>
       <p className={TEXT}>{t("你被邀请以「{role}」身份加入。登录邮箱：{email}", { role: t(found.inv.role === "admin" ? "管理员" : "业务员"), email: user.email ?? "" })}</p>
+      {note}
       {!(await currentMembership()) && await newAccount(user, { token })}
       <form action={joinTeam} className="mt-8 space-y-6">
         <input type="hidden" name="token" value={token} />

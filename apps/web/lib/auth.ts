@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { users, accounts, sessions, verificationTokens } from "@/lib/db/schema";
 import { mailFrom, sendEmail } from "@/lib/email";
 import { mailHtml, mailLink } from "@/lib/markup";
+import { loginUrl } from "@/lib/next-path";
 import type { OwnUrl } from "@/lib/urls";
 import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
@@ -115,6 +116,15 @@ export async function signsIn(email: string, password: string): Promise<boolean>
     if (!(e instanceof AuthError)) logFailure("sign-in", e); // Auth.js has logged its own
     return false;
   }
+}
+
+/**
+ * Signs this browser out and gives the address of the sign-in page, which says what became of a password that was to be
+ * set. Without a cookie that page needs no database, and does not send on whoever was signed in here before.
+ */
+export async function signInAnew(next: string, pw: "changed" | "unknown"): Promise<string> {
+  await signOut({ redirect: false });
+  return loginUrl(next, { pw });
 }
 
 /** The provider's own page, for someone who is to come back to `next`, signed in or, with `link`, with the provider added. Null when it cannot be reached. */

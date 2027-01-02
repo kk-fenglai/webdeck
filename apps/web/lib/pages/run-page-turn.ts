@@ -21,7 +21,7 @@ import { acquireLock, busyMessage, lockHolderName, releaseLock, TurnAborted } fr
 import { applyEdits, extractDocument } from "./patch";
 import { findSlots } from "./slots";
 import { msg, type Message } from "@/lib/i18n/errors";
-import { TURN_BUDGET_MS } from "@/lib/time-budget";
+import { deadline as deadlineFrom, TURN_BUDGET_MS } from "@/lib/time-budget";
 
 type Deck = typeof decks.$inferSelect;
 
@@ -59,7 +59,7 @@ const defaultIo: PageTurnIo = {
   draft: draftPage, edit: editPage, rewrite: rewritePage, resolveImages,
   save: createPageVersion, reply: saveReply, whyNotStart, charge: chargeTurn, acquire: acquireLock, release: releaseLock, log: logRun, cards: loadApprovedCards,
   current: currentPageVersion, holder: (deckId, userId) => lockHolderName(deckId, userId),
-  clock: { now: Date.now, deadline: (ms) => AbortSignal.timeout(ms) },
+  clock: { now: Date.now, deadline: (ms) => deadlineFrom(ms, Date.now()) },
 };
 
 /** Images are drawn only when at least this much of the budget is left; otherwise they wait for a later turn. */

@@ -1,5 +1,7 @@
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
+import { unstable_rethrow } from "next/navigation";
+import { logFailure } from "@/lib/errors";
 import { pickLang } from "@/lib/langs";
 import { currentUser } from "@/lib/tenant";
 import { LANG_HEADER } from "./address";
@@ -12,7 +14,11 @@ export const getLang = cache(async (): Promise<Lang> => {
   if (address) return parseLang(address);
   const cookie = (await cookies()).get(LANG_COOKIE)?.value;
   if (cookie) return parseLang(cookie);
-  const saved = (await currentUser())?.lang;
+  // the page itself still fails when it needs the account; one that does not opens in the browser's language
+  const saved = await currentUser().then((u) => u?.lang, (e) => {
+    unstable_rethrow(e);
+    logFailure("language", e);
+  });
   return parseLang(saved ?? pickLang(["en", "zh"], null, undefined, (await headers()).get("accept-language")));
 });
 

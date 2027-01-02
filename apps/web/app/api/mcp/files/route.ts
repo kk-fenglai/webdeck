@@ -4,7 +4,7 @@ import { keepUpload, reading, UploadRefused, type Caller } from "@/lib/connector
 import { CALLS_PER_MINUTE, rateLimit } from "@/lib/connector/limits";
 import { BATCH_MINUTES, senderOf, UPLOAD_HEADER } from "@/lib/connect/files";
 import { countConnect } from "@/lib/password-tries";
-import { logFailure } from "@/lib/errors";
+import { CommitUnknown, logFailure } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { refuseUpload, type UploadRequest } from "@/lib/upload-ticket";
 import { beginBy, RECEIVE_MS } from "@/lib/extract/read-limits";
@@ -77,5 +77,6 @@ function failed(e: unknown) {
   if (e instanceof NotBegun) return refuse(503, `Allpage could not read this file: ${sentence("en", e.said)}`);
   if (e instanceof UploadRefused) return refuse(e.status, e.message);
   logFailure("connector upload", e);
+  if (e instanceof CommitUnknown) return refuse(500, "Allpage can't tell whether this file was kept because of an internal error. Check before you upload it again; if it keeps happening, tell the user to contact the site's administrator.");
   return refuse(500, "Allpage could not keep this file because of an internal error.");
 }

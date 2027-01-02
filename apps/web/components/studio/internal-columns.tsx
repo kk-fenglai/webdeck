@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { useLang, useT } from "@/components/i18n";
 import type { FirstTurn } from "@/lib/first-turn";
-import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
+import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer, whyRefused } from "@/lib/no-answer";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 
 const listed = (names: string[], lang: string) => names.join(lang === "zh" ? "、" : ", ");
@@ -26,12 +27,12 @@ export function useInternalColumns(deckId: string, initial: Record<string, Inter
       for (const fileId of fileIds) {
         const res = await fetch(`/api/slides/${deckId}/files`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ fileId, include }) });
         const json = await res.json().catch(() => ({}));
-        if (!res.ok) { setError(typeof json.error === "object" ? readMessage(json.error) : msg("source.choice")); return false; }
+        if (!res.ok) { setError(whyRefused(res.status, json.error, msg("source.choice"), "step.unknown")); return false; }
         if (json.internal) setColumns((x) => ({ ...x, [fileId]: json.internal }));
       }
       return true;
-    } catch {
-      setError(msg("source.choice"));
+    } catch (e) {
+      setError(noAnswer(e, "step.unknown"));
       return false;
     } finally {
       setSaving(false);

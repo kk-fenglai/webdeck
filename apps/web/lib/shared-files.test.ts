@@ -2,6 +2,8 @@
 // that every deletion locks them in one order is what these can see. Two deletions at once were tried on a real Postgres
 // by hand, for the PR that added this.
 import { call, project, who } from "./test-turns";
+import { BEGIN } from "./db/relay";
+import { relay } from "./db/test-db";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -38,8 +40,7 @@ test("Claude takes files up in the order of their ids too, and the request keeps
 const refused = (args: object) => call("generate_page", { user_agreed: true, ...args }).then(() => assert.fail("it was made"), (e: Error) => e.message);
 /** Runs `first` after startGeneration looked at its files and before it writes. */
 function between(first: () => Promise<unknown>) {
-  const real = db.transaction;
-  Object.assign(db, { transaction: async (...args: unknown[]) => { Object.assign(db, { transaction: real }); await first(); return (real as (...a: unknown[]) => unknown).apply(db, args); } });
+  relay.meanwhile = { on: BEGIN, run: () => { relay.meanwhile = null; return first(); } };
 }
 
 for (const kind of ["slides", "page"] as const) test(`${kind}: Claude starts a page from a file that is deleted in that moment, and is told which file is gone`, async () => {

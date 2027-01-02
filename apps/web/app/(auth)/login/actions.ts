@@ -1,13 +1,14 @@
 "use server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { AuthError } from "next-auth";
+import { AuthError, CredentialsSignin } from "next-auth";
 import { eq } from "drizzle-orm";
 import { isEmail, normalizeEmail } from "@/lib/account";
-import { MustWait, signIn, signOut, signsIn, toProvider } from "@/lib/auth";
+import { MustWait, signIn, signInAnew, signsIn, toProvider } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { canMail } from "@/lib/email";
+import { CommitUnknown } from "@/lib/errors";
 import { getLang } from "@/lib/i18n/server";
 import { loginUrl, safeNext } from "@/lib/next-path";
 import { offered, PROVIDERS } from "@/lib/oauth/providers";
@@ -53,7 +54,8 @@ async function notSignedIn(email: string, password: string): Promise<string | nu
     return null;
   } catch (e) {
     if (e instanceof MustWait) return tooManyTries(await getLang(), e.minutes, canMail() ? "mail" : "wait");
-    if (e instanceof AuthError) return WRONG;
+    if (e instanceof CredentialsSignin) return WRONG;
+    if (e instanceof AuthError) return "现在不能登录，是 Allpage 这边出了问题，不是密码不对。请稍后再试。";
     throw e;
   }
 }
@@ -118,9 +120,11 @@ export async function setNewPassword(_: LoginState, formData: FormData): Promise
   const next = safeNext(formData.get("next")), password = field(formData, "password");
   const refused = passwordRefused(formData);
   if (refused) return { error: refused, email: "" };
-  const email = await resetPassword(field(formData, "token"), password, { tokens: formData.has("revoke"), providers: formData.has("unbind") });
+  const email = await resetPassword(field(formData, "token"), password, { tokens: formData.has("revoke"), providers: formData.has("unbind") }).catch(async (e) => {
+    if (e instanceof CommitUnknown) redirect(await signInAnew(next, "unknown"));
+    throw e;
+  });
   if (!email) redirect(loginUrl(next, { mode: "forgot", error: "1" }));
   if (await signsIn(email, password)) redirect(next);
-  await signOut({ redirect: false }); // whoever was signed in here before: the sign-in page would send them on
-  redirect(loginUrl(next, { pw: "changed" }));
+  redirect(await signInAnew(next, "changed"));
 }
