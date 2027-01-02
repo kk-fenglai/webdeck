@@ -27,11 +27,40 @@ const FACTS = [
   { label: "无第三方 Cookie", icon: "M10 1l9 4-9 4-9-4zm-9 8l9 4 9-4v3l-9 4-9-4zm0 5l9 4 9-4v2l-9 4-9-4z" },
 ];
 
-const STATS = [
-  { label: "手机打开", value: "3 秒" },
-  { label: "首次打开提醒", value: "60 秒" },
-  { label: "要下载的附件", value: "0" },
+const ABOUT_POINTS = [
+  "你登录账号后制作和发布，买家在浏览器里打开链接，不用下载附件",
+  "价格变了，改完点“发布更新”，不用再发一遍",
+  "Excel 里有成本、毛利这类列时，AI 动笔前会先问你带不带",
 ];
+
+const STATS = [
+  { label: "手机打开", value: "3 秒", detail: "浏览器直接看，不装应用" },
+  { label: "首次打开提醒", value: "60 秒", detail: "发到邮件、企业微信或钉钉群" },
+  { label: "要下载的附件", value: "0", detail: "在浏览器里打开链接" },
+];
+
+const SERVICE_POINTS: Record<string, string[]> = {
+  "知识库": [
+    "PDF、Excel、CSV、PPT、Word，单个不超过 50 MB",
+    "每个字段都标着出自哪个文件、哪一页",
+    "表格里的成本、毛利列不收进卡片",
+  ],
+  "AI 写方案": [
+    "一次放 10 个文件，图片也行",
+    "点中一页，说一句话，只改这一页",
+    "改坏了，能退回之前任何一版",
+  ],
+  "链接发布": [
+    "可以要求对方留邮箱才能查看",
+    "改完再发布，链接不变",
+    "幻灯片支持 9 种语言，共用一个链接",
+  ],
+  "打开提醒": [
+    "提醒发到邮件、企业微信或钉钉群",
+    "同一台设备第几次打开，也有记录",
+    "你和同事自己打开，不计入",
+  ],
+};
 
 const ICONS: ReactNode[] = [
   <><path d="M4 18 18 4" /><path d="M6 6h6v6" /></>,
@@ -41,21 +70,34 @@ const ICONS: ReactNode[] = [
 ];
 
 const STEPS = [
-  { title: "附上目录和报价单", who: "业务员", time: "拖进输入框就行" },
-  { title: "一句话生成方案", who: "AI", time: "约 1 分钟" },
-  { title: "挑一个风格", who: "业务员", time: "约 1 分钟" },
-  { title: "发出链接或二维码", who: "业务员", time: "3 秒" },
-  { title: "客户打开时收到提醒", who: "销售主管", time: "60 秒内" },
+  { title: "附上目录和报价单", detail: "Word、Excel、PPT、PDF 和图片，一次最多 10 个", who: "业务员", time: "拖进输入框就行" },
+  { title: "一句话生成方案", detail: "写清给谁、什么产品、价格、起订量和交期，没定的也说", who: "AI", time: "约 1 分钟" },
+  { title: "挑一个风格", detail: "先选一个，之后也能换", who: "业务员", time: "约 1 分钟" },
+  { title: "发出链接或二维码", detail: "发到 WhatsApp、发邮件，或把二维码贴在展会样品上", who: "业务员", time: "3 秒" },
+  { title: "客户打开时收到提醒", detail: "看对方在哪一页停得久，排出先联系谁", who: "销售主管", time: "60 秒内" },
 ];
 
 const ROLES = [
-  { img: "1506863530036-1efeddceb993", role: "业务员", task: "写方案、发链接" },
-  { img: "1581841064838-a470c740e8ee", role: "销售主管", task: "看谁打开了方案" },
-  { img: "1714462396046-29272a3cb549", role: "老板", task: "看团队看板" },
-  { img: "1684598273404-2d94d7a7ce2f", role: "部门负责人", task: "写月度汇报" },
-  { img: "1532171875345-9712d9d4f65a", role: "管理员", task: "管部门和权限" },
-  { img: "1603775020644-eb8decd79994", role: "海外买家", task: "在手机上打开链接" },
+  { img: "1506863530036-1efeddceb993", role: "业务员", task: "写方案、发链接", detail: "同一份方案发给多位买家，看谁打开了" },
+  { img: "1581841064838-a470c740e8ee", role: "销售主管", task: "看谁打开了方案", detail: "先联系反复打开、在报价页停得久的" },
+  { img: "1714462396046-29272a3cb549", role: "老板", task: "看团队看板", detail: "本周发出几份、几份被打开、几份没动静" },
+  { img: "1684598273404-2d94d7a7ce2f", role: "部门负责人", task: "写月度汇报", detail: "每个数字都查得到出自哪张表的哪一格" },
+  { img: "1532171875345-9712d9d4f65a", role: "管理员", task: "管部门和权限", detail: "按部门设置谁能看、谁能改" },
+  { img: "1603775020644-eb8decd79994", role: "海外买家", task: "在手机上打开链接", detail: "在浏览器里看，不用下载附件" },
 ];
+
+const CASE_NOTES: Record<string, string> = {
+  "one-proposal-many-buyers": "展会上拿到二十张名片，一份方案、一个链接就够。",
+  "quarterly-sales-report": "材料是三张月度销售表和十二份周报。",
+  "german-version": "数字、单位和链接在翻译时不会被改动。",
+};
+
+const GUIDE_LINES: Record<string, string> = {
+  "knowledge-base": "上传、核对、点通过，AI 就能引用",
+  "one-sentence": "不用写得长，把事实说全就行",
+  "monthly-report": "表格和周报交给 AI，你核对数字、补上原因",
+  "who-to-follow-up": "用打开次数和每页停留，排出先后",
+};
 
 const ALERTS = [
   { img: "1532170579297-281918c8ae72", name: "Lukas Müller", city: "Berlin", text: "Müller 首次打开了你的幻灯片。德国 · Berlin，手机，来自 WhatsApp。" },
@@ -189,6 +231,7 @@ function Hero({ signedIn }: { signedIn: boolean }) {
         <h1><span>{t("一句话生成，")}</span>{t("一个链接发出。")}</h1>
         <p>{t(HERO)}</p>
         <div className="hero-cta"><Enter signedIn={signedIn} href={SIGNUP} label="免费开始" /></div>
+        <p className="hero-note">{t("用自己的 AI 写、发布链接，都免费")}</p>
       </div>
       <div className="hero-facts" role="list" aria-label={t("产品特点")}>
         {FACTS.map((f) => (
@@ -217,6 +260,9 @@ function About({ signedIn }: { signedIn: boolean }) {
           <span className="label leading-[26px]"><i className="not-italic">• </i>{t("为什么做 Allpage")}</span>
           <h3 className="h2 mt-2">{t("把 PPT 附件")}<br />{t("换成")}{sp}<Em>{t("一个链接")}</Em></h3>
           <p className="mt-[30px] max-w-[481px] text-[16px] leading-[24px] text-(--sub)">{t("30MB 的 PPT 在 WhatsApp 里打不开，发出去就没了下文。Allpage 把方案和汇报做成网页：手机三秒打开，改完重新发布，原来的链接就是新的，每一页谁看了、看了多久都有记录。")}</p>
+          <ul className="mt-5 max-w-[481px] list-disc space-y-2 pl-5 text-[14px] leading-[22px] text-(--sub)">
+            {ABOUT_POINTS.map((point) => <li key={point}>{t(point)}</li>)}
+          </ul>
           <div className="mt-[30px] flex flex-wrap items-center gap-3">
             <span className="size-10 rounded-full bg-(--ink)"></span>
             <h3 className="text-[16px] leading-[19.2px] text-(--sub)">{t("你好，我们是")}{sp}<span className="font-semibold text-(--ink)">{t("Allpage 团队。")}</span></h3>
@@ -237,7 +283,11 @@ function Stats() {
         <div className="on-ink reveal rounded-[14px] py-10">
           <div className="flex flex-wrap gap-y-6 px-10 md:gap-y-0">
             {STATS.map((s) => (
-              <div key={s.label} className="w-full text-center md:w-1/3"><p className="label leading-[26px]">{t(s.label)}</p><h3 className="title text-[50px] uppercase leading-[60px]">{t(s.value)}</h3></div>
+              <div key={s.label} className="w-full text-center md:w-1/3">
+                <p className="label leading-[26px]">{t(s.label)}</p>
+                <h3 className="title text-[50px] uppercase leading-[60px]">{t(s.value)}</h3>
+                <p className="mt-2 text-[14px] leading-[20px] text-(--on-sub)">{t(s.detail)}</p>
+              </div>
             ))}
           </div>
         </div>
@@ -258,11 +308,14 @@ function Services() {
         </div>
         <div className="mt-[40px] flex flex-wrap gap-6">
           {SERVICES.map((s, i) => (
-            <div key={s.title} className={`card reveal d${i} w-full pb-[40px] pl-[30px] pr-[25px] pt-[40px] md:w-[calc(25%-18px)]`}>
+            <div key={s.title} className={`card reveal d${i} flex w-full flex-col pb-[40px] pl-[30px] pr-[25px] pt-[40px] md:w-[calc(25%-18px)]`}>
               <svg width="40" height="40" viewBox="0 0 24 24" className="fill-(--line)" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[i]}</svg>
               <h3 className="title mt-[24px] text-[24px] leading-[28.8px]"><Link href={SIGNUP}>{t(s.title)}</Link></h3>
               <p className="mt-[12px] text-[16px] leading-[22.4px] text-(--sub)">{t(s.body)}</p>
-              <Link href={SIGNUP} className="btn btn-line mt-[30px]">{t("试一试")}<Chevron /></Link>
+              <ul className="mb-[30px] mt-4 list-disc space-y-1.5 pl-4 text-[13.5px] leading-[20px] text-(--sub)">
+                {(SERVICE_POINTS[s.title] ?? []).map((point) => <li key={point}>{t(point)}</li>)}
+              </ul>
+              <Link href={SIGNUP} className="btn btn-line mt-auto self-start">{t("试一试")}<Chevron /></Link>
             </div>
           ))}
         </div>
@@ -281,7 +334,10 @@ function Steps() {
         <div className="mt-[60px] flex flex-col gap-[10px]">
           {STEPS.map((s) => (
             <div key={s.title} className="card reveal flex flex-wrap items-center justify-between gap-y-3 px-5 py-[13px] md:px-10">
-              <h3 className="title w-full text-[20px] leading-[24px] md:w-[400px]"><Link href={SIGNUP}>{t(s.title)}</Link></h3>
+              <div className="w-full md:w-[400px]">
+                <h3 className="title text-[20px] leading-[24px]"><Link href={SIGNUP}>{t(s.title)}</Link></h3>
+                <p className="mt-1 text-[13.5px] leading-[20px] text-(--sub)">{t(s.detail)}</p>
+              </div>
               <span className="flex w-full items-center gap-2 text-[14px] font-medium leading-[26px] text-(--sub) md:w-[180px]"><i className="size-6 rounded-full bg-(--line)"></i>{t(s.who)}</span>
               <span className="w-full text-[14px] font-medium leading-[26px] text-(--sub) md:w-[200px]">{t(s.time)}</span>
               <Link href={SIGNUP} className="btn btn-line w-full md:w-[140px]">{t("去试试")}<Chevron /></Link>
@@ -310,6 +366,7 @@ function Roles() {
                 <img src={U(r.img, 700)} alt={t(r.role)} className="h-[320px] w-full rounded-[14px] object-cover" loading="lazy" />
                 <h3 className="title mt-[19px] text-[20px] leading-[22px]">{t(r.role)}</h3>
                 <span className="label mt-2 block leading-[12px]">{t(r.task)}</span>
+                <p className="mt-2 text-[13.5px] leading-[20px] text-(--sub)">{t(r.detail)}</p>
               </div>
             ))}
           </div>
@@ -359,7 +416,9 @@ function Cases({ cards }: { cards: GuideCard[] }) {
                 <span className="label block leading-[26px]"><i className="not-italic">• </i>{c.tag}</span>
                 <h3 className="title mt-1 text-[28px] leading-[33.6px]">{c.title}</h3>
               </div>
-              <span className="work-more absolute inset-x-[40px] bottom-[20px] text-[16px] leading-[24px]">{c.note}</span>
+              <span className="work-more absolute inset-x-[40px] bottom-[20px] text-[16px] leading-[24px]">
+                {c.note}{CASE_NOTES[c.slug] ? `${sp}${t(CASE_NOTES[c.slug])}` : ""}
+              </span>
             </Link>
           ))}
         </div>
@@ -420,6 +479,7 @@ function Guides({ cards }: { cards: GuideCard[] }) {
               <div>
                 <span className="label block leading-[26px]">{g.tag}</span>
                 <h3 className="title mt-[12px] text-[22px] leading-[27px]"><Link href={`/guides/${g.slug}`} className="after:absolute after:inset-0">{g.title}</Link></h3>
+                {GUIDE_LINES[g.slug] && <p className="mt-2 text-[14px] leading-[22px] text-(--sub)">{t(GUIDE_LINES[g.slug])}</p>}
                 <span className="mt-[12px] block text-[14px] leading-[26px] text-(--sub)">{g.note}</span>
               </div>
             </div>

@@ -21,6 +21,12 @@ export const COPY_RULES = `Wording (every word a reader of the page sees)
 - Being asked for a phrase does not loosen any rule about facts: do not invent a figure, a source, a name or a reason to go with it. When the phrase itself claims something that nothing you were given supports ("行业第一"), still write it as asked, not as a placeholder, and say in the reply that no source was given for it.
 - When another rule keeps you from doing what the person asked for, say in the reply what you did not do and why.`;
 
+export const PROGRESS_RULES = `Progress (quizzes, practice sets, mistake notebooks, checklists only — never for plain reading/marketing pages or data-wd-survey forms)
+- When creating a new progress-building page, save progress through the parent frame (never localStorage, which the sandbox blocks). When editing an existing page, keep its progress storage working if it already has it; if not, add it only when asked.
+- Protocol: on load send parent.postMessage({type:"wd:store:get",id:1},"*"); on change send parent.postMessage({type:"wd:store:set",id:2,value:json},"*") ("" clears); listen for e.source===parent && e.data?.type==="wd:store:done" (read e.data.value when e.data.ok is true). Never send wd:store:set before the initial get reply arrives; merge any earlier clicks into the loaded state once it arrives, and if no reply comes or ok is false, keep working normally in memory.
+- Format & versions: store compact JSON keyed by stable item IDs (e.g. {"q_1":"b"}), never by index or question number. On restore, apply only matching IDs with valid options and ignore malformed data, but preserve unknown IDs untouched when saving (so switching versions keeps other versions' answers). When editing, keep untouched item IDs unchanged and use a new ID if an item's meaning or options change.
+- Limit: keep the JSON under 20,000 characters (IDs and answers only, no question text or explanations). If near 20,000 characters, drop unknown IDs first, then oldest entries, instead of failing.`;
+
 /** The listed phrases, and "emoji", found in `text`: what a reader sees, from slidesText or pageText. */
 function discouraged(text: string): string[] {
   const found: string[] = BANNED_PHRASES.filter((p) => (/^[a-z]/i.test(p) ? new RegExp(`\\b${p.replace(/[-']/g, "[-' ]?")}\\b`, "i").test(text) : text.includes(p)));
