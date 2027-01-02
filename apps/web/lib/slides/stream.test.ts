@@ -156,3 +156,13 @@ test("the reply's language comes out on its own, apart from the page's, and neve
     assert.deepEqual(ev.filter((e) => e.type !== "replyLang"), run([`<lang>en</lang>${FULL}`]), text);
   }
 });
+
+test("empty {{}} in AI slide output is stripped at the source outside code blocks", () => {
+  const raw = `<slide>\n## 配置\n\n- [[待补充：{{}}工位与设备的对应关系]]\n- 普通 {{ }} 文字\n- 行内 \`{{}}\`\n\n\`\`\`\n{{}}\n\`\`\`\n</slide>\n<reply>ok</reply>`;
+  const slide = run([raw]).find((e) => e.type === "slide") as { type: "slide"; markdown: string };
+  assert.ok(slide);
+  assert.ok(slide.markdown.includes("[[待补充：工位与设备的对应关系]]"), slide.markdown);
+  assert.ok(!slide.markdown.replace(/```[\s\S]*?```|`[^`]*`/g, "").includes("{{}}"), slide.markdown);
+  assert.ok(slide.markdown.includes("`{{}}`"), slide.markdown);
+  assert.ok(slide.markdown.includes("```\n{{}}\n```"), slide.markdown);
+});

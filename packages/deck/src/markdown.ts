@@ -208,6 +208,9 @@ type Page = { w: Words; data?: ShownData; readers: boolean; dashedLines?: boolea
 /** A {{v:key}} with the inline marks that close right after it and the text up to the next tag or reference. */
 const VALUE_THEN_TEXT = /(\{\{v[:：]\s*([\w.-]+)\s*\}\})((?:<\/(?:strong|em|del|a)>)*)([^<{]*)/g;
 
+/** Empty `{{}}` braces left behind by a model slip. */
+const EMPTY_BRACES = /\{\{\s*\}\}/g;
+
 /** Replaces {{chart:key}} paragraphs and {{v:key}} references, leaving <code>/<pre> content untouched. */
 function applyDataRefs(html: string, { w, data, readers, dashedLines }: Page, editable = false): string {
   const missing = (key: string, attrs = "") => missingMarks([key], data?.values, w, readers, attrs);
@@ -230,7 +233,8 @@ function applyDataRefs(html: string, { w, data, readers, dashedLines }: Page, ed
         .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const chart = data?.charts[key];
           return chart ? renderChart(chart, data!.values, w, readers ? undefined : key, dashedLines) : missing(key);
-        });
+        })
+        .replace(EMPTY_BRACES, "");
     })
     .join("");
 }
@@ -243,7 +247,10 @@ const SRC_MARK = /\{\{src[:：]\s*([^}]+)\}\}/g;
 function inlineMarks(md: string, w: Words, editable: boolean): string {
   const raw = (match: string) => (editable ? ` data-wd-raw="${esc(match)}"` : "");
   return md
-    .replace(TODO_MARK, (m: string, k: string, t: string) => `<span class="wd-todo"${raw(m)} title="${w.todoTitle}">${k === "待补充" ? w.todo + (t && w.colon) : esc(k) + (t && ": ")}${esc(t)}</span>`)
+    .replace(TODO_MARK, (m: string, k: string, t: string) => {
+      const clean = t.replace(EMPTY_BRACES, "").trim();
+      return `<span class="wd-todo"${raw(m)} title="${w.todoTitle}">${k === "待补充" ? w.todo + (clean && w.colon) : esc(k) + (clean && ": ")}${esc(clean)}</span>`;
+    })
     .replace(SRC_MARK, (m: string, t: string) => `<span class="wd-src"${raw(m)} title="${esc(t)}">${esc(t.length > 14 ? t.slice(0, 12) + "…" : t)}</span>`);
 }
 
