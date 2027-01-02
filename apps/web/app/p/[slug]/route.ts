@@ -27,23 +27,24 @@ const DOC_TTL = 24 * 60 * 60_000;
 const READ_DAYS = 30;
 
 const HEADERS = { "cache-control": "private, no-store", "x-robots-tag": "noindex" };
-const notice = (body: string, status: number) => ownPage(body, { status, headers: HEADERS });
+const notice = (body: string, status: number) => ownPage(body, { status, headers: { ...HEADERS, vary: "accept-language" } });
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   const { slug } = await ctx.params;
+  const acceptLanguage = req.headers.get("accept-language");
   const row = await loadPublication(slug);
-  if (!row) return notice(unavailable({ company: null, reason: "missing" }), 404);
+  if (!row) return notice(unavailable({ company: null, reason: "missing", acceptLanguage }), 404);
   const { pub, deck, org, title } = row;
   const company = senderOf(org);
   const brand = org.brand.primary;
   const closed = closedReason(pub);
-  if (closed) return notice(unavailable({ company, brand, reason: closed, kind: deck.kind }), 410);
+  if (closed) return notice(unavailable({ company, brand, reason: closed, kind: deck.kind, acceptLanguage }), 410);
 
   const jar = await cookies();
   const q = req.nextUrl.searchParams;
   const gate = await readerGate(slug, pub, (name) => jar.get(name)?.value);
   if (gate.blocked) {
-    const opts = { company, brand, kind: deck.kind };
+    const opts = { company, brand, kind: deck.kind, acceptLanguage };
     // also for someone who opens the link anew: the wait is the network's, not this window's
     const wait = gate.blocked === "password" ? await waitFor({ door: "link", id: slug, headers: req.headers }) : null;
     if (wait) return notice(passwordGate({ ...opts, wait }), 429);

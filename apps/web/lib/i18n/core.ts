@@ -10,7 +10,14 @@ export const parseLang = (v: string | null | undefined): Lang => (v === "zh" ? "
 export type Vars = Record<string, string | number>;
 export type T = (s: string, vars?: Vars) => string;
 
-const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m)) : s);
+const fill = (s: string, vars?: Vars) =>
+  vars
+    ? s.replace(/\{(\w+)(?:\|([^|}]*)\|([^}]*))?\}/g, (m, k, one, many) => {
+        if (!(k in vars)) return m;
+        if (one !== undefined) return Number(vars[k]) === 1 ? one : many;
+        return String(vars[k]);
+      })
+    : s;
 
 /** Keys may carry a context suffix ("价格@nav") when one Chinese word needs different English; Chinese drops it. */
 export function translate(lang: Lang, s: string, vars?: Vars) {

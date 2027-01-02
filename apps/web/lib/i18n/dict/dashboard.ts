@@ -10,7 +10,7 @@ export const DASHBOARD: Record<string, string> = {
   石沉大海: "No reply",
   发出后一次也没被打开: "Never opened since sending",
   累计已发布: "Published in total",
-  "共 {n} 份幻灯片": "{n} slide decks overall",
+  "共 {n} 份幻灯片": "{n} slide {n|deck|decks} overall",
   按业务员: "By sales rep",
   "本周还没有人发出幻灯片。": "Nobody has sent slides this week.",
   发出: "Sent",
