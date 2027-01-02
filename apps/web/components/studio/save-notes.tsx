@@ -4,6 +4,7 @@ import { useLang, useT } from "@/components/i18n";
 import { sentence } from "@/lib/i18n/errors";
 import { conflictText } from "@/lib/slides/merge-draft";
 import type { useDraft } from "./use-draft";
+import type { TypedNumber } from "./use-numbers";
 
 const NOTE = "note-warn flex flex-wrap items-center gap-x-3 gap-y-2";
 
@@ -55,6 +56,17 @@ export function SaveNotes({ draft, blocked }: {
       <button type="button" className="btn-ghost h-8 px-3" onClick={() => void draft.save()}>{t("重试")}</button>
       {unkept}
       {why}
+    </div>
+  );
+}
+
+/** Something needs the numbers saved, and this one is not. Its field in the data panel says why, and there the person decides. */
+export function NumberNote({ label, typed, onAgain }: { label: string; typed: TypedNumber; onAgain: () => void }) {
+  const t = useT();
+  return (
+    <div role="alert" className={NOTE}>
+      {t("「{name}」还没有存上，所以这一步先停下了。你填的「{text}」还留在「数据」里。", { name: label, text: typed.text })}
+      {typed.state === "error" && <button type="button" className="btn-ghost h-8 px-3" onClick={onAgain}>{t("重新保存并继续")}</button>}
     </div>
   );
 }

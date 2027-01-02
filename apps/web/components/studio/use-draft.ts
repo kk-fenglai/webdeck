@@ -255,6 +255,8 @@ export function useDraft(o: {
     save: () => flush(),
     /** Resolves to whether the server has everything typed here. */
     saved: () => flush(true).then(() => unsaved.current === null),
+    /** Resolves when no save is on its way any more. */
+    underWay: () => saving.current,
     hasUnsaved: () => unsaved.current !== null,
     mark: () => server.current.mark,
     changedAt: () => server.current.changedAt,
