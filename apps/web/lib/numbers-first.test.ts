@@ -25,11 +25,12 @@ before(async () => {
 });
 
 const transaction = db.transaction as (run: unknown) => Promise<unknown>;
+const update = db.update;
 const timeout = globalThis.setTimeout, clear = globalThis.clearTimeout;
 /** Saves on their way: none of them may arrive in the next test. */
 const sent = new Set<Promise<unknown>>();
 let answer = () => {};
-afterEach(async () => { answer(); await Promise.allSettled(sent); sent.clear(); Object.assign(db, { transaction }); globalThis.setTimeout = timeout; globalThis.clearTimeout = clear; });
+afterEach(async () => { answer(); await Promise.allSettled(sent); sent.clear(); Object.assign(db, { transaction, update }); globalThis.setTimeout = timeout; globalThis.clearTimeout = clear; });
 const wait = (ms: number) => new Promise((r) => timeout(r, ms));
 /** What happens to a number on its way to the database, from here on. */
 const onTheWay = (first: () => Promise<unknown>) => Object.assign(db, {
@@ -330,15 +331,37 @@ at("many slow numbers are not waited for without end either", async () => {
   assert.deepEqual(s.left.map((l) => l.what), []);
 });
 
-at("the number is saved after all: the person is told that the step can go on", async () => {
+at("the number is saved after all: the stopped note clears without a continue banner, and Present opens with 60", async () => {
   const s = await stopsAt60("before");
   await s.tab.does(answer);
   Object.assign(db, { transaction });
-  assert.ok(await s.until(() => /can go on now/.test(s.tab.text())), s.tab.text());
+  assert.ok(await s.until(() => !STOPPED.test(s.tab.text())), s.tab.text());
+  assert.doesNotMatch(s.tab.text(), /can go on now/);
+  assert.throws(() => s.tab.button("Continue"));
   assert.deepEqual(s.left.map((l) => l.what), []);
-  await s.tab.press("Continue");
-  assert.ok(await s.until(() => s.left.length > 0));
+  await presents(s, 60);
+});
+
+at("presenting stopped for unsaved text, then a number is typed offline: Save again and continue saves the number first", async () => {
+  const s = await sits();
+  onTheWay(async () => { throw new Error("no connection"); });
+  Object.assign(db, { update: () => { throw new Error("no connection"); } });
+  await s.tab.does(() => { const p = s.tab.preview(); p.onSource(p.source.replace("For you", "For them"), "typing", p.source); });
+  await s.tab.press("Present");
+  assert.ok(await s.until(() => /Your last changes are not saved yet/.test(s.tab.text())), s.tab.text());
+  assert.deepEqual(s.left.map((l) => l.what), []);
+  await s.types("60");
+  await s.leavesField();
+  assert.ok(await s.until(() => STOPPED.test(s.tab.text()) && /Not saved/.test(s.tab.text())), s.tab.text());
+  // the connection is back and the text saves on its own
+  Object.assign(db, { transaction, update });
+  await s.tab.does(() => window.dispatchEvent(new Event("online")));
+  assert.ok(await s.until(() => !/Your last changes are not saved yet/.test(s.tab.text())), s.tab.text());
+  assert.ok(STOPPED.test(s.tab.text()), s.tab.text());
+  await s.tab.press("Save again and continue");
+  assert.ok(await s.until(() => s.left.length > 0), s.tab.text());
   assert.equal(await s.left[0].value, 60);
+  assert.equal(await stored(), 60);
   assert.doesNotMatch(s.tab.text(), /can go on now/);
 });
 

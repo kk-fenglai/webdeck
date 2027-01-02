@@ -122,6 +122,7 @@ export function useNumbers({ deckId, userId, initial, onSaved, textSent }: {
 
   return {
     ...shown, save,
+    hasUnsaved: () => Object.keys(now.current.typed).length > 0,
     /** The person typed `text`, or with null goes back to the number the server has. */
     type: (key: string, text: string | null) => {
       const n = now.current.typed[key] ?? { over: now.current.data.values[key], sent: [], state: "idle" };
