@@ -55,20 +55,48 @@
     t.parentNode.insertBefore(b, t.nextSibling);
   }
 
-  // On a phone a table of up to four columns wraps its text to fit; one with more keeps its lines whole and scrolls
-  // sideways. Wrapped text must not part a number from its unit or currency, or a model number at its hyphen.
+  // On a phone a table of up to four columns wraps its text to fit; one with more stacks each row as a vertical card
+  // so item names and amounts stay visible together without horizontal scrolling (falling back to scrolling only when
+  // the table has no single header row or has merged cells). Wrapped text must not part a number from its unit or currency,
+  // or a model number at its hyphen.
   var PHONE = window.matchMedia("(max-width: 760px)");
   var MODEL = /(?=[\p{Script=Latin}/.-]*\d)(?=[\d/.-]*\p{Script=Latin})[\p{Script=Latin}\d]+(?:[/.-][\p{Script=Latin}\d]+)+/u;
   var AMOUNT = /(?:(?:[A-Z]{3}|\p{Sc})\s?)?[-+±]?\p{Nd}[\p{Nd}.,]*(?:\s?[-–~×]\s?\p{Nd}[\p{Nd}.,]*)*(?:\s?(?:\p{Script=Han}{1,2}|[°µ]?\p{L}[\p{L}²³/.]{0,6}(?![\p{L}\p{Nd}])|[%‰°]|\p{Sc}))?/u;
   var KEEP = new RegExp(MODEL.source + "|" + AMOUNT.source, "gu");
   var phoneReady = false;
+  function stackTable(t) {
+    var head = headOf(t);
+    if (!head || t.rows.length < 2 || (t.tHead && t.tHead.rows.length > 1)) return false;
+    var labels = Array.prototype.map.call(head.cells, function (c) { return c.textContent.replace(/\s+/g, " ").trim(); });
+    for (var i = 0; i < t.rows.length; i++) {
+      var cells = t.rows[i].cells;
+      if (cells.length > labels.length) return false;
+      if (i > 0 && cells.length && !t.rows[i].querySelector("td")) return false;
+      for (var k = 0; k < cells.length; k++) if (cells[k].colSpan > 1 || cells[k].rowSpan > 1 || cells[k].dataset.wdAt) return false;
+    }
+    t.classList.add("wd-stack");
+    head.classList.add("wd-head");
+    for (var r = 1; r < t.rows.length; r++) {
+      each(t.rows[r].cells, function (c, k) {
+        if (!c.textContent.trim() && !c.querySelector("img,svg")) { c.classList.add("wd-empty"); return; }
+        if (k > 0) {
+          if (labels[k]) c.setAttribute("data-label", labels[k]);
+          var val = el("span", "wd-val");
+          while (c.firstChild) val.appendChild(c.firstChild);
+          c.appendChild(val);
+          keepTogether(val);
+        } else keepTogether(c);
+      });
+    }
+    return true;
+  }
   function phoneTables() {
     if (phoneReady || !PHONE.matches) return;
     phoneReady = true;
     each(deck.querySelectorAll("table"), function (t) {
       if (t.closest(".notes")) return;
       var cols = Math.max.apply(null, Array.prototype.map.call(t.rows, function (r) { return r.cells.length; }));
-      if (cols > 4) t.classList.add("wd-wide");
+      if (cols > 4) { if (!stackTable(t)) t.classList.add("wd-wide"); }
       else each(t.querySelectorAll("th, td"), keepTogether);
     });
   }
@@ -83,7 +111,7 @@
       if (m[0].length > 20 || /^[\d.,]+$/.test(m[0])) return;
       var from = parts.filter(function (p) { return p.at <= m.index; }).pop();
       var to = parts.filter(function (p) { return p.at < end; }).pop();
-      if (from === to && from.node.parentNode.closest(".wd-v")) return;
+      if (from === to && from.node.parentNode.closest(".wd-v") && !cell.closest(".wd-stack")) return;
       var range = document.createRange();
       range.setStart(from.node, m.index - from.at);
       range.setEnd(to.node, end - to.at);
