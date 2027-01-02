@@ -29,6 +29,10 @@ export const STUDIO_KINDS: Record<StudioKind, { panels: { key: PanelKey; label: 
   },
 };
 
+/** What the button that opens the publish window is called: with a live link, by whether readers have the old version. */
+export const publishButton = (kind: StudioKind, link: { outdated: boolean } | null): string =>
+  !link ? STUDIO_KINDS[kind].primary : link.outdated ? "发布更新" : "发布设置";
+
 const DIALOGS: Record<StudioKind, DialogKey[]> = {
   slides: ["publish", "share", "languages", "versions", "theme", "info"],
   page: ["publish", "share", "versions", "info"],

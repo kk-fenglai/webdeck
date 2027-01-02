@@ -28,6 +28,14 @@ const langEvent = (tag: LangTag, code: string): ReportEvent => ({ type: tag === 
 const LANG = /<(lang|reply-lang)>[ \t]*([\w-]*)[ \t]*(?:<\/\1>|$)\s*/gm;
 /** One of these longer than this was never closed. */
 const MAX_LANG = 40;
+/** Empty `{{}}` braces outside code blocks never belong in slide Markdown. */
+const EMPTY_BRACES = /\{\{\s*\}\}/g;
+function stripEmptyBraces(md: string): string {
+  return md
+    .split(/(```[\s\S]*?```|`[^`\n]*`)/g)
+    .map((part, idx) => (idx % 2 ? part : part.replace(EMPTY_BRACES, "")))
+    .join("");
+}
 
 const KEY = /^[\w.-]+$/;
 const OPS = ["sum", "diff", "product", "pct_change", "ratio", "avg"];
@@ -196,7 +204,7 @@ export class ReportStreamParser {
           return [{ type: "error", message: msg("ai.badData"), detail: '不要在同一轮里混用 <slide> 和 <slide replace="N">' }];
         }
         this.slideMode = mode;
-        return [...langs, { type: "slide", index: this.slides++, markdown: text, ...(replace !== undefined ? { replace } : {}) }];
+        return [...langs, { type: "slide", index: this.slides++, markdown: stripEmptyBraces(text), ...(replace !== undefined ? { replace } : {}) }];
       }
       return [...langs, { type: "reply", text }];
     }

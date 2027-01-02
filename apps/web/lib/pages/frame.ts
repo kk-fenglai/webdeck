@@ -1,4 +1,4 @@
-import { esc } from "@webdeck/deck";
+import { esc, tagEnd, TODO_MARK } from "@webdeck/deck";
 import { MOST_PAGES, PAPER_RUNTIME, UNFINISHED, unfinishedPaper } from "./paper";
 import { lastMatchIndex } from "./patch";
 import { PHONE_SCRIPT, phonePaper } from "./phone";
@@ -51,7 +51,144 @@ export const isBadgeLang = (v: unknown): v is BadgeLang => typeof v === "string"
 
 // theme-lint:off — badge drawn over the user's page, not app chrome
 const badgeCss = (lang: BadgeLang) => `span[data-wd-badge]::after{content:"${BADGE_LABELS[lang]}";position:absolute;right:6px;bottom:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none}`;
+const TODO_CSS = "<style>.wd-todo{background:#fff3bf;color:#000;border-bottom:2px solid #f0b400;padding:0 4px;border-radius:2px}</style>";
 // theme-lint:on
+
+const EMPTY_BRACES = /\{\{\s*\}\}/g;
+const RAW_SKIP_TAG = /^(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)$/i;
+const NESTED_SKIP_TAG = /^(pre|code|svg|math|option)$/i;
+const OPTION_END_OPEN = /^(option|optgroup|hr)$/i;
+const OPTION_END_CLOSE = /^(select|datalist|optgroup)$/i;
+
+/**
+ * Renders [[待补充：…]] as yellow badges (matching slides) and strips stray empty `{{}}` in visible text.
+ * Uses `tagEnd` so `>` inside quoted attribute values never ends a tag, skips comments, raw-text/plaintext elements,
+ * foreign content (<svg>, <math>), <option>, and code elements, and preserves existing HTML character references inside
+ * [[待补充：…]] without double-escaping. Linear in input length.
+ */
+function polishPageText(html: string): { html: string; hasTodo: boolean } {
+  if (!html.includes("[[") && !html.includes("{{")) return { html, hasTodo: false };
+  let hasTodo = false;
+  const transformText = (text: string) =>
+    text
+      .replace(TODO_MARK, (_m: string, k: string, t: string) => {
+        hasTodo = true;
+        const clean = t.replace(EMPTY_BRACES, "").trim();
+        const prefix = k === "待补充" ? (clean ? "待补充：" : "待补充") : (clean ? `${k}: ` : k);
+        return `<span class="wd-todo">${prefix}${clean}</span>`;
+      })
+      .replace(EMPTY_BRACES, "");
+
+  let out = "";
+  let textStart = 0;
+  let i = 0;
+  const skipStack: string[] = [];
+  const n = html.length;
+
+  const flushText = (end: number) => {
+    if (end <= textStart) return;
+    const chunk = html.slice(textStart, end);
+    out += skipStack.length > 0 ? chunk : transformText(chunk);
+  };
+
+  while (i < n) {
+    const lt = html.indexOf("<", i);
+    if (lt < 0) {
+      flushText(n);
+      break;
+    }
+
+    if (html.startsWith("<!--", lt)) {
+      flushText(lt);
+      const after = lt + 4;
+      const close = /^-?>/.test(html.slice(after, after + 2)) ? /-?>/g : /--!?>/g;
+      close.lastIndex = after;
+      const m = close.exec(html);
+      const end = m ? close.lastIndex : n;
+      out += html.slice(lt, end);
+      i = textStart = end;
+      continue;
+    }
+
+    if (html[lt + 1] === "/") {
+      const nameMatch = /^<\/([a-zA-Z][^\s/>]*)/.exec(html.slice(lt, lt + 32));
+      if (!nameMatch) {
+        i = lt + 1;
+        continue;
+      }
+      flushText(lt);
+      const gt = html.indexOf(">", lt + nameMatch[0].length);
+      const end = gt < 0 ? n : gt + 1;
+      out += html.slice(lt, end);
+      const lower = nameMatch[1].toLowerCase();
+      if (skipStack.at(-1) === "option" && OPTION_END_CLOSE.test(lower)) {
+        skipStack.pop();
+      } else if (NESTED_SKIP_TAG.test(lower)) {
+        const idx = skipStack.lastIndexOf(lower);
+        if (idx >= 0) skipStack.length = idx;
+      }
+      i = textStart = end;
+      continue;
+    }
+
+    if (html[lt + 1] === "!" || html[lt + 1] === "?") {
+      flushText(lt);
+      const gt = html.indexOf(">", lt + 2);
+      const end = gt < 0 ? n : gt + 1;
+      out += html.slice(lt, end);
+      i = textStart = end;
+      continue;
+    }
+
+    const openMatch = /^<([a-zA-Z][^\s/>]*)/.exec(html.slice(lt, lt + 32));
+    if (!openMatch) {
+      i = lt + 1;
+      continue;
+    }
+
+    const end = tagEnd(html, lt + openMatch[0].length);
+    if (end < 0) {
+      flushText(lt);
+      out += html.slice(lt);
+      break;
+    }
+
+    flushText(lt);
+    const tag = html.slice(lt, end);
+    out += tag;
+    const tagName = openMatch[1];
+    const lower = tagName.toLowerCase();
+    const selfClosing = tag.endsWith("/>");
+
+    if (skipStack.at(-1) === "option" && OPTION_END_OPEN.test(lower)) {
+      skipStack.pop();
+    }
+
+    if (!selfClosing && RAW_SKIP_TAG.test(lower)) {
+      if (lower === "plaintext") {
+        out += html.slice(end);
+        break;
+      }
+      const close = new RegExp(`</${tagName}(?=[\\s/>])`, "gi");
+      close.lastIndex = end;
+      const cm = close.exec(html);
+      if (!cm) {
+        out += html.slice(end);
+        break;
+      }
+      const closeGt = html.indexOf(">", cm.index + cm[0].length);
+      const next = closeGt < 0 ? n : closeGt + 1;
+      out += html.slice(end, next);
+      i = textStart = next;
+      continue;
+    }
+
+    if (!selfClosing && NESTED_SKIP_TAG.test(lower)) skipStack.push(lower);
+    i = textStart = end;
+  }
+
+  return { html: out, hasTodo };
+}
 
 // The frame may not navigate itself away (the wrapper frames only the app origin), so a link that leaves the document
 // opens in a new tab instead; a same-document # link stays.
@@ -74,13 +211,14 @@ export type ServedImage = { url: string; ai: boolean };
  * Security lives in pageHeaders.
  */
 export function pageDocument(source: string, image: (id: string) => ServedImage | null, opts: { badges: boolean; lang?: BadgeLang }): string {
-  const html = mapStoredImages(source, ({ id, tag }) => {
+  const mapped = mapStoredImages(source, ({ id, tag }) => {
     const found = image(id);
     const img = `${tagBody(strip(tag, "src"))}${found ? ` src="${esc(found.url)}"` : ""}>`;
     return opts.badges && found?.ai ? `<span data-wd-badge style="position:relative;display:inline-block">${img}</span>` : img;
   });
+  const { html, hasTodo } = polishPageText(mapped);
   const survey = /data-wd-question/i.test(html) ? `<script>${SURVEY_RUNTIME}</script>` : "";
-  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + PRINT_AS_SHOWN + REPORTER + `<script>${PAPER_RUNTIME}</script>` + survey);
+  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + (hasTodo ? TODO_CSS : "") + PRINT_AS_SHOWN + REPORTER + `<script>${PAPER_RUNTIME}</script>` + survey);
 }
 
 /**

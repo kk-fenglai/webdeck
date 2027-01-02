@@ -70,7 +70,7 @@ async function windows(id: string, { done, lang = "zh" }: { done?: string; lang?
   const [version] = pub && !pub.revokedAt ? await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId)) : [];
   const { value } = await me(async () => ({
     languages: shown(await TranslationsPanel({ deck, pub, translations, pages: publishedLangs, liveMarkdown: version?.markdown ?? null, msg: { done, error: null } })).join("\n"),
-    publish: shown(await PublishPanel({ deck, pub, outdated: false, placeholders: { total: 0, pages: [] }, published: undefined, canManage: true, actions: { publish: async () => ({}) as never, revoke: async () => {} }, languages: outdatedLangs(translations, deck.markdown, version ? publishedLangs.map((l) => l.lang) : []) })).join("\n"),
+    publish: shown(await PublishPanel({ deck, pub, outdated: true, placeholders: { total: 0, pages: [] }, published: undefined, canManage: true, actions: { publish: async () => ({}) as never, save: async () => ({}) as never, revoke: async () => {} }, languages: outdatedLangs(translations, deck.markdown, version ? publishedLangs.map((l) => l.lang) : []) })).join("\n"),
   }), lang);
   return value!;
 }

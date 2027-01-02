@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { ArrowLeft, MessageSquare, PanelLeft } from "lucide-react";
 import { useT } from "@/components/i18n";
 import type { PanelKey } from "@/lib/studio-kinds";
+import { createDrawerBack } from "@/lib/ui/drawer-back";
 import { PageList, type PageListActions } from "./page-list";
 
 /**
@@ -62,7 +63,16 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
     localStorage.setItem(TOOLS_W_KEY, String(toolsW));
   }
 
+  const drawerBack = useRef<ReturnType<typeof createDrawerBack> | null>(null);
   useEffect(() => {
+    const ctrl = createDrawerBack(window, () => setDrawer(null));
+    drawerBack.current = ctrl;
+    return () => { ctrl.dispose(); drawerBack.current = null; };
+  }, []);
+
+  useEffect(() => {
+    if (drawer) drawerBack.current?.onOpen();
+    else drawerBack.current?.onClose();
     if (!drawer) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") setDrawer(null); };
     document.addEventListener("keydown", key);
