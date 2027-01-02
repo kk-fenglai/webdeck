@@ -387,6 +387,10 @@ test("places that will never get a drawn picture are not promised one", async ()
     await t.outcome;
     assert.match(t.saved[0].reply!, said);
     assert.match(t.saved[0].reply!, /\n\n(这个网页|This page)/);
+    if (uiLang === "en") {
+      assert.doesNotMatch(t.saved[0].reply!, /can draw/i);
+      assert.match(t.saved[0].reply!, /AI-generated image/i);
+    }
   }
 });
 

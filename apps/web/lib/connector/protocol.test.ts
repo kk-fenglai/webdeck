@@ -106,6 +106,10 @@ test("every tool and the server instructions say how slides and a Free page diff
   assert.match(described("update_page").description, /For a Free page, give the whole new HTML document in "html"/);
   assert.match(INSTRUCTIONS, /Free page \(kind "page"\): one free-scrolling HTML web page/);
   assert.match(INSTRUCTIONS, /Writing a Free page/);
+  for (const text of [INSTRUCTIONS, SIGNED_IN_INSTRUCTIONS]) {
+    assert.doesNotMatch(text, /Allpage draws later|have the pictures drawn/i);
+    assert.match(text, /Only when the user asks for an image.*AI-generated image placeholder.*data-wd-gen/i);
+  }
 });
 
 test("delete_page takes one id and is to be called only when the user asks", async () => {

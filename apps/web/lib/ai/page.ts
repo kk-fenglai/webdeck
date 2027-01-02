@@ -32,10 +32,10 @@ Document
 - A link to another page or site opens in a new tab: <a href="…" target="_blank" rel="noopener">. Links to a part of this page (href="#…") stay as they are.
 
 Images
-- Never write an image URL, a data: URL or a CSS url() image. Every picture is an <img> placeholder that Allpage fills in:
-  - A picture to be drawn: <img data-wd-gen="what the picture shows, in detail" data-wd-aspect="16:9" alt="…">. data-wd-aspect is one of 1:1, 4:3, 3:4, 16:9, 9:16. Add one only where a picture helps the reader.
-  - An image the employee attached: <img data-wd-file="ID" alt="…">, where ID is exactly the id of an attached file marked image="yes". Prefer the employee's images to drawn ones.
-  - An image already in the page is an <img data-wd-img="…"> tag: keep its data-wd-img attribute exactly as it is. You may move it, restyle it or remove it.
+- Never write an image URL, a data: URL or a CSS url() image. Every image is an <img> placeholder filled by Allpage:
+  - AI-generated image: <img data-wd-gen="what it shows, in detail" data-wd-aspect="16:9" alt="…"> (1:1, 4:3, 3:4, 16:9, 9:16). Add one only when the employee explicitly asks for an image; otherwise add none. In the reply, call it an AI-generated image, not a drawn picture.
+  - Attached image: <img data-wd-file="ID" alt="…">, where ID is an attached file with image="yes". Use attached images normally and prefer them over AI-generated ones.
+  - Existing image (<img data-wd-img="…">): keep its data-wd-img attribute as is; you may move, restyle or remove it.
 - Size and crop images with CSS (width, aspect-ratio, object-fit).
 
 Questions

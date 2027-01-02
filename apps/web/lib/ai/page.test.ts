@@ -2,6 +2,7 @@ import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyEdits, extractDocument } from "../pages/patch";
+import { BADGE_LABELS } from "../pages/frame";
 import { findSlots } from "../pages/slots";
 import { parseQuestions } from "../pages/survey";
 import { DRAFT_SYSTEM, EDIT_SYSTEM, PAGE_EDIT_TOKENS, REWRITE_SYSTEM, draftPage, editPage, pageReply, pageUserMessage } from "./page";
@@ -51,6 +52,20 @@ test("every page prompt carries the questions contract", () => {
     assert.match(prompt, /Do not write a name field, a submit button/);
     assert.match(prompt, /keep the data-wd-question IDs and option values/);
   }
+});
+
+test("every page prompt generates images only when explicitly asked, preserves uploads, calls them AI-generated, and keeps badge labels", () => {
+  for (const prompt of [DRAFT_SYSTEM, EDIT_SYSTEM, REWRITE_SYSTEM]) {
+    assert.doesNotMatch(prompt, /only where a picture helps the reader/i);
+    assert.doesNotMatch(prompt, /picture to be drawn|drawn ones/i);
+    assert.match(prompt, /AI-generated image.*data-wd-gen/i);
+    assert.match(prompt, /only when the employee explicitly asks for an image/i);
+    assert.match(prompt, /otherwise add none/i);
+    assert.match(prompt, /call it an AI-generated image, not a drawn picture/i);
+    assert.match(prompt, /<img data-wd-file="ID"/);
+    assert.match(prompt, /<img data-wd-img="/);
+  }
+  assert.deepEqual(BADGE_LABELS, { zh: "AI 生成", en: "AI generated" });
 });
 
 test("a change keeps the page's language; only a first draft follows the message", () => {
