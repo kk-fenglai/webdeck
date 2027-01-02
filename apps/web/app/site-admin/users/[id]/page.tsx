@@ -18,7 +18,7 @@ export default async function SiteAdminUserDetailPage({ params }: { params: Prom
   if (!verified) return <OtpGate email={admin.email} />;
 
   const { id } = await params;
-  const [detail, { t, fmtDate }] = await Promise.all([getSiteAdminUserDetail(id), getI18n()]);
+  const [detail, { lang, t, fmtDate }] = await Promise.all([getSiteAdminUserDetail(id), getI18n()]);
   if (!detail) notFound();
 
   const { user, recentCharges, logs } = detail;
@@ -47,19 +47,19 @@ export default async function SiteAdminUserDetailPage({ params }: { params: Prom
         <div className="card space-y-2 text-[14px]">
           <div className="flex flex-wrap gap-x-6 gap-y-1">
             <div>
-              <span className="text-muted">{t("停用时间")}：</span>
+              <span className="text-muted">{t("停用时间")}{lang === "zh" ? "：" : ": "}</span>
               <span>{fmtDate(user.suspendedAt)}</span>
             </div>
             {user.suspendedByEmail && (
               <div>
-                <span className="text-muted">{t("操作人")}：</span>
+                <span className="text-muted">{t("操作人")}{lang === "zh" ? "：" : ": "}</span>
                 <span className="wrap-anywhere">{user.suspendedByEmail}</span>
               </div>
             )}
           </div>
           {user.suspendedReason && (
             <div>
-              <span className="text-muted">{t("停用原因")}：</span>
+              <span className="text-muted">{t("停用原因")}{lang === "zh" ? "：" : ": "}</span>
               <span className="wrap-anywhere">{user.suspendedReason}</span>
             </div>
           )}

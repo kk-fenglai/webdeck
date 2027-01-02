@@ -22,16 +22,16 @@ export function personalSpaceName(userName: string | null, lang: Lang): string {
 }
 
 /** Everything that puts a user into an org, or takes them out, runs under the user's row lock, so repeated clicks take turns. Undefined once the account is gone (lib/unused-account.ts). */
-async function lockUser(tx: Tx, userId: string): Promise<{ id: string; email: string | null; name: string | null } | undefined> {
-  const [u] = await tx.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.id, userId)).for("update");
+async function lockUser(tx: Tx, userId: string): Promise<{ id: string; email: string | null; name: string | null; suspendedAt: Date | null } | undefined> {
+  const [u] = await tx.select({ id: users.id, email: users.email, name: users.name, suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, userId)).for("update");
   return u;
 }
 
-/** Makes the user the admin of a new org. Someone who already belongs to one keeps it, so a second click adds nothing. False when the account is gone. */
+/** Makes the user the admin of a new org. Someone who already belongs to one keeps it, so a second click adds nothing. False when the account is gone or suspended. */
 export async function createWorkspace(userId: string, myName: string, space: NewWorkspace): Promise<boolean> {
   return withTransaction(async (tx) => {
     const user = await lockUser(tx, userId);
-    if (!user) return false;
+    if (!user || user.suspendedAt !== null) return false;
     const [already] = await tx.select({ id: members.id }).from(members).where(eq(members.userId, userId)).limit(1);
     if (already) return true;
     const personal = space.kind === "personal";
@@ -48,11 +48,11 @@ export async function createWorkspace(userId: string, myName: string, space: New
   });
 }
 
-/** Joins the org of an invite and returns its id, also for someone who is in it already, whose invite stays as it is. Null when they cannot use it. */
+/** Joins the org of an invite and returns its id, also for someone who is in it already, whose invite stays as it is. Null when they cannot use it or are suspended. */
 export async function acceptInvite(userId: string, token: string, myName: string): Promise<string | null> {
   return withTransaction(async (tx) => {
     const user = await lockUser(tx, userId);
-    if (!user) return null;
+    if (!user || user.suspendedAt !== null) return null;
     const found = await findInvite(tx, token, user, true);
     if (found.state === "member") return found.org.id;
     if (found.state !== "ok") return null;

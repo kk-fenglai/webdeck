@@ -29,6 +29,7 @@ import { internalNames } from "@/lib/slides/withheld";
 import { pageAttachments, readOf } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
+import { dropUpload } from "@/lib/uploads";
 import { newKey } from "@/lib/upload-ticket";
 import { freePlaces, saveInBatch, type Batch } from "@/lib/connect/files";
 import { ConnectorError } from "./content";
@@ -68,16 +69,26 @@ type Bytes = { name: string; mime: string | null; data: Uint8Array };
 /** Records a read file as a source; `key` is where it is already stored, else it is stored now. */
 async function keepFile(m: Caller, f: Bytes & { sourceUrl?: string; key?: string }, read: Read) {
   const key = f.key ?? newKey(m.org.id, f.name);
-  if (!f.key) await putObject(key, f.data, f.mime ?? undefined);
+  const storedHere = !f.key;
+  if (storedHere) await putObject(key, f.data, f.mime ?? undefined);
   const file: typeof knowledgeFiles.$inferInsert = {
     orgId: m.org.id, name: f.name, kind: read.kind, mime: f.mime, size: f.data.byteLength, storageKey: key, sourceUrl: f.sourceUrl ?? null,
     pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id, // kind-audit:ok
   };
-  const row = await withTransaction(async (tx) => {
-    if (!(await isUserActiveForShare(tx, m.user.id))) throw new UploadRefused(401, "Account suspended.");
-    return m.batch ? await saveInBatch(m.batch.id, file, tx) : (await tx.insert(knowledgeFiles).values(file).returning())[0];
-  });
-  if (!row) throw batchFull();
+  let row: typeof knowledgeFiles.$inferSelect | undefined;
+  try {
+    row = await withTransaction(async (tx) => {
+      if (!(await isUserActiveForShare(tx, m.user.id))) throw new UploadRefused(401, "Account suspended.");
+      return m.batch ? await saveInBatch(m.batch.id, file, tx) : (await tx.insert(knowledgeFiles).values(file).returning())[0];
+    });
+  } catch (e) {
+    if (storedHere) await dropUpload(key);
+    throw e;
+  }
+  if (!row) {
+    if (storedHere) await dropUpload(key);
+    throw batchFull();
+  }
   return row;
 }
 

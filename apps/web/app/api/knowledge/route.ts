@@ -53,7 +53,10 @@ export async function POST(req: NextRequest) {
     const [inserted] = await tx.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status: error ? "failed" : "uploaded", error, uploadedBy: user.id }).returning();
     return inserted;
   });
-  if (!row) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!row) {
+    await dropUpload(key);
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
   if (!error) after(() => extractNewFile(m.org.id, row.id, requestedAt));
   return NextResponse.json({ fileId: row.id, current: (await currentMembership())?.org.id === m.org.id });
 }

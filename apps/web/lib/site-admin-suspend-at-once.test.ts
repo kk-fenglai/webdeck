@@ -9,6 +9,9 @@ let schema: typeof import("./db/schema");
 let suspendUser: typeof import("./account-status").suspendUser;
 let takeLock: typeof import("./pages/lock").takeLock;
 let startGeneration: typeof import("./connector/generation").startGeneration;
+let createWorkspace: typeof import("./workspace").createWorkspace;
+let acceptInvite: typeof import("./workspace").acceptInvite;
+let publishReportAs: typeof import("./slides/publishing").publishReportAs;
 
 const ACTOR = { id: "admin-1", email: "admin@example.com", name: "Admin", sessionVersion: 1, loginId: "login-1" };
 let n = 0;
@@ -16,12 +19,14 @@ let n = 0;
 before(async () => {
   if (skip) return;
   await migrated();
-  [{ db }, schema, { suspendUser }, { takeLock }, { startGeneration }] = await Promise.all([
+  [{ db }, schema, { suspendUser }, { takeLock }, { startGeneration }, { createWorkspace, acceptInvite }, { publishReportAs }] = await Promise.all([
     import("./db"),
     import("./db/schema"),
     import("./account-status"),
     import("./pages/lock"),
     import("./connector/generation"),
+    import("./workspace"),
+    import("./slides/publishing"),
   ]);
 });
 
@@ -126,4 +131,59 @@ test("connector startGeneration waiting on FOR SHARE sees suspended_at immediate
   assert.equal(settled[0].status, "rejected");
   const lockedDecks = await db.select({ id: schema.decks.id }).from(schema.decks).where(eq(schema.decks.lockedBy, id));
   assert.equal(lockedDecks.length, 0);
+});
+
+test("createWorkspace waiting on user row lock sees suspended_at immediately when suspend commits", { skip }, async () => {
+  const id = `u-ws-${++n}`;
+  await db.insert(schema.users).values({ id, email: `${id}@example.com`, name: "Original", emailVerified: new Date() });
+  const settled = await atOnce(
+    "update users set suspended_at = now(), suspended_reason = 'committed before workspace' where id = $1",
+    [id],
+    [() => createWorkspace(id, "Renamed", { kind: "company", name: "Blocked Workspace", publicName: "Blocked Workspace" })],
+  );
+  assert.equal(settled[0].status, "fulfilled");
+  assert.equal(settled[0].value, false);
+  const memberships = await db.select().from(schema.members).where(eq(schema.members.userId, id));
+  assert.equal(memberships.length, 0);
+  const [u] = await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, id));
+  assert.equal(u.name, "Original");
+});
+
+test("acceptInvite waiting on user row lock sees suspended_at immediately when suspend commits", { skip }, async () => {
+  const id = `u-inv-${++n}`, orgId = `org-inv-${n}`, token = `tok-inv-${n}`;
+  const email = `${id}@example.com`;
+  await db.insert(schema.users).values({ id, email, name: "Invitee", emailVerified: new Date() });
+  await db.insert(schema.orgs).values({ id: orgId, name: `Inv Org ${n}`, slug: `inv-org-${n}` });
+  const [inv] = await db
+    .insert(schema.invites)
+    .values({ orgId, email, role: "rep", token, expiresAt: new Date(Date.now() + 86_400_000) })
+    .returning();
+  const settled = await atOnce(
+    "update users set suspended_at = now(), suspended_reason = 'committed before invite' where id = $1",
+    [id],
+    [() => acceptInvite(id, token, "Renamed Invitee")],
+  );
+  assert.equal(settled[0].status, "fulfilled");
+  assert.equal(settled[0].value, null);
+  const memberships = await db.select().from(schema.members).where(eq(schema.members.userId, id));
+  assert.equal(memberships.length, 0);
+  const [invAfter] = await db.select().from(schema.invites).where(eq(schema.invites.id, inv.id));
+  assert.equal(invAfter.acceptedAt, null);
+});
+
+test("publishReportAs waiting on FOR SHARE sees suspended_at immediately when suspend commits", { skip }, async () => {
+  const { id, orgId, caller } = await seedTarget();
+  const deckId = `deck-pub-${++n}`;
+  const [deck] = await db
+    .insert(schema.decks)
+    .values({ id: deckId, orgId, ownerId: id, kind: "slides", title: "Race Publish", lang: "zh-CN", markdown: "# Slide 1\n\nBody" })
+    .returning();
+  const settled = await atOnce(
+    "update users set suspended_at = now(), suspended_reason = 'committed before publish' where id = $1",
+    [id],
+    [() => publishReportAs(id, caller.org, deck)],
+  );
+  assert.equal(settled[0].status, "rejected");
+  const pubs = await db.select().from(schema.publications).where(eq(schema.publications.deckId, deckId));
+  assert.equal(pubs.length, 0);
 });

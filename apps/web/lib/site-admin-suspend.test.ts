@@ -17,6 +17,7 @@ import {
   deckMessages,
   deckVersions,
   decks,
+  invites,
   knowledgeFiles,
   ledger,
   members,
@@ -38,12 +39,16 @@ import { balanceOf, topUp } from "./ledger";
 import { bind as oauthBind, enter as oauthEnter } from "./oauth/accounts";
 import { takeLock } from "./pages/lock";
 import { watchTurnStop } from "./pages/turn-stop";
+import { mailPasswordLink } from "./password-mail";
 import { newReset } from "./password-reset";
 import { hashUserPassword } from "./password";
 import { createPageVersion } from "./publish";
 import { SITE_ADMIN_COOKIE } from "./site-admin";
+import { publishReportAs, PublishRefused } from "./slides/publishing";
+import { getObject, putObject } from "./storage";
 import { currentUserSession, type Membership } from "./tenant";
 import { UNUSED, unusedSince } from "./unused-account";
+import { acceptInvite, createWorkspace, leaveOrg } from "./workspace";
 
 process.env.RESEND_API_KEY = "fake-resend-key";
 process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
@@ -326,7 +331,7 @@ test("T2 & Correction #3: login blocked with generic message (never internal rea
   assert.notEqual(reg.value?.error, SUSPENDED_MESSAGE);
   assert.ok(String(reg.value?.error ?? "").includes("已经注册"), `unexpected register message: ${JSON.stringify(reg.value)}`);
 
-  // 4. Send magic link -> silently redirects to /login?sent=1 and sends NO email
+  // 4. Send magic link -> behaves identically to normal/non-existent email (no early short-circuit)
   let mailSent = 0;
   const fetchMock = mock.method(globalThis, "fetch", async () => {
     mailSent++;
@@ -335,7 +340,7 @@ test("T2 & Correction #3: login blocked with generic message (never internal rea
   try {
     const linkRes = await actAs("", () => loginActions.sendLink(null, form({ email: TARGET_EMAIL })));
     assert.equal(`${linkRes.to?.pathname ?? ""}${linkRes.to?.search ?? ""}`, "/login?sent=1");
-    assert.equal(mailSent, 0, "magic link must not email a suspended user");
+    assert.equal(mailSent, 1, "magic link request must take the exact same mail path as active accounts");
   } finally {
     fetchMock.mock.restore();
   }
@@ -705,13 +710,13 @@ test("T14: site-admin HTTP APIs enforce 404 for non-admin, 403 without 2FA, and 
   const makeSuspendReq = (reason: string) =>
     new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/suspend`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { host: "localhost:3000", origin: "http://localhost:3000", "content-type": "application/json" },
       body: JSON.stringify({ reason }),
     });
   const makeRestoreReq = (reason?: string) =>
     new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/restore`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { host: "localhost:3000", origin: "http://localhost:3000", "content-type": "application/json" },
       body: JSON.stringify(reason === undefined ? {} : { reason }),
     });
   const params = { params: Promise.resolve({ id: TARGET_ID }) };
@@ -795,4 +800,330 @@ test("T15: unused-account sweep does not delete suspended accounts", async () =>
   assert.equal(s.status, "ok");
 
   assert.equal(await unusedSince(db, staleId), null, "suspended user must not be swept by unusedSince");
+});
+
+test("T16 (R1 #1): suspend and restore APIs reject cross-site, missing Origin, and non-JSON Content-Type while preserving non-admin 404", async () => {
+  const params = { params: Promise.resolve({ id: TARGET_ID }) };
+  const adminSession = await encode({
+    token: { sub: ADMIN_ID, sessionVersion: 0, loginId: "admin-login-t16" },
+    secret: process.env.AUTH_SECRET!,
+    salt: "authjs.session-token",
+  });
+  const cookie = await set2FACookieFor(ADMIN_ID, ADMIN_EMAIL, adminSession);
+  const cookies = { [SITE_ADMIN_COOKIE]: cookie };
+
+  // Non-admin with cross-site Origin MUST still get 404 first (not 403)
+  const crossNonAdmin = new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/suspend`, {
+    method: "POST",
+    headers: { host: "localhost:3000", origin: "https://evil.example.com", "content-type": "text/plain" },
+    body: JSON.stringify({ reason: "csrf" }),
+  });
+  assert.equal((await actAs(PEER_ID, () => suspendRoute.POST(crossNonAdmin, params))).value?.status, 404);
+
+  const logsBefore = (await db.select().from(siteAdminLogs).where(eq(siteAdminLogs.targetUserId, TARGET_ID))).length;
+
+  const badRequests = [
+    // Cross-site Origin with text/plain
+    new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/suspend`, {
+      method: "POST",
+      headers: { host: "localhost:3000", origin: "https://evil.example.com", "content-type": "text/plain" },
+      body: JSON.stringify({ reason: "cross-site text/plain" }),
+    }),
+    // Cross-site Origin with application/json
+    new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/suspend`, {
+      method: "POST",
+      headers: { host: "localhost:3000", origin: "https://evil.example.com", "content-type": "application/json" },
+      body: JSON.stringify({ reason: "cross-site json" }),
+    }),
+    // Missing Origin
+    new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/suspend`, {
+      method: "POST",
+      headers: { host: "localhost:3000", "content-type": "application/json" },
+      body: JSON.stringify({ reason: "missing origin" }),
+    }),
+    // Same-origin but wrong Content-Type
+    new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/suspend`, {
+      method: "POST",
+      headers: { host: "localhost:3000", origin: "http://localhost:3000", "content-type": "text/plain" },
+      body: JSON.stringify({ reason: "wrong content-type" }),
+    }),
+  ];
+
+  for (const req of badRequests) {
+    const { value: res } = await actAs(ADMIN_ID, () => suspendRoute.POST(req, params), { cookies, session: adminSession });
+    assert.equal(res?.status, 403, `expected 403 for bad suspend request, got ${res?.status}`);
+  }
+  const [stillActive] = await db.select({ suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, TARGET_ID));
+  assert.equal(stillActive.suspendedAt, null, "rejected CSRF requests must not suspend target");
+  assert.equal(
+    (await db.select().from(siteAdminLogs).where(eq(siteAdminLogs.targetUserId, TARGET_ID))).length,
+    logsBefore,
+    "rejected CSRF requests must not write audit logs",
+  );
+
+  // Same-origin + application/json; charset=utf-8 succeeds
+  const goodSuspend = new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/suspend`, {
+    method: "POST",
+    headers: { host: "localhost:3000", origin: "http://localhost:3000", "content-type": "application/json; charset=utf-8" },
+    body: JSON.stringify({ reason: "Same-origin valid suspend" }),
+  });
+  const { value: okSuspend } = await actAs(ADMIN_ID, () => suspendRoute.POST(goodSuspend, params), { cookies, session: adminSession });
+  assert.equal(okSuspend?.status, 200);
+
+  // Restore rejects cross-site, missing Origin, wrong Content-Type
+  const badRestores = [
+    new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/restore`, {
+      method: "POST",
+      headers: { host: "localhost:3000", origin: "https://evil.example.com", "content-type": "application/json" },
+      body: JSON.stringify({ reason: "cross-site restore" }),
+    }),
+    new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/restore`, {
+      method: "POST",
+      headers: { host: "localhost:3000", "content-type": "application/json" },
+      body: JSON.stringify({ reason: "missing origin restore" }),
+    }),
+    new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/restore`, {
+      method: "POST",
+      headers: { host: "localhost:3000", origin: "http://localhost:3000", "content-type": "text/plain" },
+      body: JSON.stringify({ reason: "wrong ct restore" }),
+    }),
+  ];
+  for (const req of badRestores) {
+    const { value: res } = await actAs(ADMIN_ID, () => restoreRoute.POST(req, params), { cookies, session: adminSession });
+    assert.equal(res?.status, 403, `expected 403 for bad restore request, got ${res?.status}`);
+  }
+  const [stillSuspended] = await db.select({ suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, TARGET_ID));
+  assert.notEqual(stillSuspended.suspendedAt, null, "rejected CSRF restore must not restore target");
+
+  // Same-origin restore succeeds
+  const goodRestore = new NextRequest(`http://localhost:3000/api/site-admin/users/${TARGET_ID}/restore`, {
+    method: "POST",
+    headers: { host: "localhost:3000", origin: "http://localhost:3000", "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  const { value: okRestore } = await actAs(ADMIN_ID, () => restoreRoute.POST(goodRestore, params), { cookies, session: adminSession });
+  assert.equal(okRestore?.status, 200);
+});
+
+test("T17 (R1 #2): suspended user cannot createWorkspace, acceptInvite, or publishReportAs; admin can still leaveOrg a suspended member", async () => {
+  const s = await suspendUser({ id: ADMIN_ID, email: ADMIN_EMAIL }, TARGET_ID, "Block workspace & publish writes");
+  assert.equal(s.status, "ok");
+
+  // 1. createWorkspace returns false and writes nothing (no org, no member, user.name unchanged)
+  const [beforeUser] = await db.select({ name: users.name }).from(users).where(eq(users.id, TARGET_ID));
+  const orgsBefore = (await db.select({ id: orgs.id }).from(orgs)).length;
+  const created = await createWorkspace(TARGET_ID, "Renamed Suspended", { kind: "company", name: "Should Not Exist", publicName: "Should Not Exist" });
+  assert.equal(created, false, "suspended user must not createWorkspace");
+  assert.equal((await db.select({ id: orgs.id }).from(orgs)).length, orgsBefore);
+  const [afterUser] = await db.select({ name: users.name }).from(users).where(eq(users.id, TARGET_ID));
+  assert.equal(afterUser.name, beforeUser.name);
+
+  // 2. acceptInvite returns null and leaves invite unaccepted & no membership written
+  const invOrgId = "su-inv-org-t17";
+  await db.insert(orgs).values({ id: invOrgId, name: "Invite Org T17", slug: "invite-org-t17" }).onConflictDoNothing();
+  const invToken = "tok-r1-t17-" + Date.now();
+  const [inv] = await db
+    .insert(invites)
+    .values({
+      orgId: invOrgId,
+      email: TARGET_EMAIL,
+      role: "rep",
+      token: invToken,
+      expiresAt: new Date(Date.now() + 86_400_000),
+    })
+    .returning();
+  const accepted = await acceptInvite(TARGET_ID, invToken, "Renamed By Invite");
+  assert.equal(accepted, null, "suspended user must not acceptInvite");
+  const [invAfter] = await db.select().from(invites).where(eq(invites.id, inv.id));
+  assert.equal(invAfter.acceptedAt, null);
+  const joined = await db.select().from(members).where(and(eq(members.orgId, invOrgId), eq(members.userId, TARGET_ID)));
+  assert.equal(joined.length, 0);
+
+  // 3. publishReportAs refuses suspended user (cannot newly publish content)
+  const unpubDeckId = "su-unpub-deck-t17";
+  await db.delete(publications).where(eq(publications.deckId, unpubDeckId));
+  await db.delete(decks).where(eq(decks.id, unpubDeckId));
+  const [unpubDeck] = await db
+    .insert(decks)
+    .values({
+      id: unpubDeckId,
+      orgId: ORG_ID,
+      ownerId: TARGET_ID,
+      kind: "slides",
+      title: "Unpublished T17",
+      lang: "zh-CN",
+      markdown: "# Hello\n\nBody",
+    })
+    .returning();
+  const [org] = await db.select().from(orgs).where(eq(orgs.id, ORG_ID));
+  await assert.rejects(() => publishReportAs(TARGET_ID, org, unpubDeck), PublishRefused);
+  const pubs = await db.select().from(publications).where(eq(publications.deckId, unpubDeckId));
+  assert.equal(pubs.length, 0, "suspended user must not create a new publication");
+
+  // 4. Admin can still remove a suspended member via leaveOrg
+  const extraOrgId = "su-leave-org-t17";
+  await db.insert(orgs).values({ id: extraOrgId, name: "Leave Org T17", slug: "leave-org-t17" }).onConflictDoNothing();
+  await db.insert(members).values({ orgId: extraOrgId, userId: PEER_ID, role: "admin" }).onConflictDoNothing();
+  const [susMember] = await db
+    .insert(members)
+    .values({ orgId: extraOrgId, userId: TARGET_ID, role: "rep" })
+    .returning();
+  await leaveOrg(extraOrgId, susMember.id);
+  const remaining = await db.select().from(members).where(eq(members.id, susMember.id));
+  assert.equal(remaining.length, 0, "admin must still be able to remove a suspended member");
+});
+
+test("T18 (R1 #4): email magic-link request does not reveal suspension across sendLink and POST /api/auth/signin/resend; clicking link blocks suspended user; password reset is uniform", async () => {
+  const s = await suspendUser({ id: ADMIN_ID, email: ADMIN_EMAIL }, TARGET_ID, "Hide suspension on email request");
+  assert.equal(s.status, "ok");
+
+  const activeEmail = PEER_EMAIL;
+  const missingEmail = "nonexistent-t18@example.com";
+  const suspendedEmail = TARGET_EMAIL;
+
+  // Helper: POST /api/auth/signin/resend via real Auth.js handlers
+  async function postResend(email: string) {
+    const csrfRes = await auth.handlers.GET(new NextRequest("http://localhost:3000/api/auth/csrf"));
+    const { csrfToken } = (await csrfRes.json()) as { csrfToken: string };
+    const cookieHeader = (csrfRes.headers.getSetCookie?.() ?? [csrfRes.headers.get("set-cookie") ?? ""])
+      .map((c) => c.split(";")[0])
+      .filter(Boolean)
+      .join("; ");
+    const res = await auth.handlers.POST(
+      new NextRequest("http://localhost:3000/api/auth/signin/resend", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          cookie: cookieHeader,
+        },
+        body: new URLSearchParams({ csrfToken, email, callbackUrl: "/pages" }).toString(),
+      }),
+    );
+    return { status: res.status, location: res.headers.get("location") };
+  }
+
+  // Case A: mail succeeds -> normal, missing, suspended all have identical status & redirect for both POST and sendLink,
+  // AND capture the suspended account's magic link to verify clicking it is blocked!
+  let suspendedMagicLink = "";
+  const okFetch = mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+    const payload = JSON.parse(String(init?.body ?? "{}")) as { to?: string | string[]; html?: string; text?: string };
+    const to = Array.isArray(payload.to) ? payload.to[0] : payload.to;
+    if (to === suspendedEmail) {
+      const m = `${payload.text ?? ""} ${payload.html ?? ""}`.match(/https?:\/\/[^\s"'<>]+api\/auth\/callback\/resend[^\s"'<>]+/);
+      if (m) suspendedMagicLink = m[0].replace(/&amp;/g, "&");
+    }
+    return new Response(JSON.stringify({ id: "mail-ok" }), { status: 200 });
+  });
+  try {
+    const [pActive, pMissing, pSusp] = await Promise.all([
+      postResend(activeEmail),
+      postResend(missingEmail),
+      postResend(suspendedEmail),
+    ]);
+    assert.deepEqual(pSusp, pActive, "POST /api/auth/signin/resend must match active account on mail success");
+    assert.deepEqual(pSusp, pMissing, "POST /api/auth/signin/resend must match missing account on mail success");
+
+    const sActive = await actAs("", () => loginActions.sendLink(null, form({ email: activeEmail })));
+    const sMissing = await actAs("", () => loginActions.sendLink(null, form({ email: missingEmail })));
+    const sSusp = await actAs("", () => loginActions.sendLink(null, form({ email: suspendedEmail })));
+    assert.equal(`${sSusp.to?.pathname}${sSusp.to?.search}`, `${sActive.to?.pathname}${sActive.to?.search}`);
+    assert.equal(`${sSusp.to?.pathname}${sSusp.to?.search}`, `${sMissing.to?.pathname}${sMissing.to?.search}`);
+    assert.equal(sSusp.value?.error, sActive.value?.error);
+  } finally {
+    okFetch.mock.restore();
+  }
+
+  // Clicking the magic link for the suspended account MUST be blocked with /login?error=suspended and NO session cookie
+  assert.ok(suspendedMagicLink, "expected suspended account to receive a magic link on request");
+  const cbRes = await auth.handlers.GET(new NextRequest(suspendedMagicLink));
+  assert.equal(cbRes.status, 302);
+  const cbLoc = cbRes.headers.get("location") ?? "";
+  assert.ok(cbLoc.includes("/login?error=suspended"), `expected redirect to /login?error=suspended, got ${cbLoc}`);
+  const cbCookies = (cbRes.headers.getSetCookie?.() ?? [cbRes.headers.get("set-cookie") ?? ""]).join("\n");
+  assert.ok(!cbCookies.includes("authjs.session-token="), "clicking suspended magic link must NOT issue a session cookie");
+
+  // Case B: mail provider fails (HTTP 500) -> all three emails yield identical status/redirect/error
+  const failFetch = mock.method(globalThis, "fetch", async () => new Response("provider down", { status: 500 }));
+  try {
+    const [pActive, pMissing, pSusp] = await Promise.all([
+      postResend(activeEmail),
+      postResend(missingEmail),
+      postResend(suspendedEmail),
+    ]);
+    assert.deepEqual(pSusp, pActive, "POST /api/auth/signin/resend must match active account on mail failure");
+    assert.deepEqual(pSusp, pMissing, "POST /api/auth/signin/resend must match missing account on mail failure");
+
+    const sActive = await actAs("", () => loginActions.sendLink(null, form({ email: activeEmail })));
+    const sMissing = await actAs("", () => loginActions.sendLink(null, form({ email: missingEmail })));
+    const sSusp = await actAs("", () => loginActions.sendLink(null, form({ email: suspendedEmail })));
+    assert.equal(sSusp.value?.error, sActive.value?.error);
+    assert.equal(sSusp.value?.error, sMissing.value?.error);
+    assert.equal(sSusp.to?.pathname, sActive.to?.pathname);
+  } finally {
+    failFetch.mock.restore();
+  }
+
+  // Case C: mail unconfigured (RESEND_API_KEY unset) -> all three emails yield identical status/redirect/error
+  const prevKey = process.env.RESEND_API_KEY;
+  delete process.env.RESEND_API_KEY;
+  try {
+    const [pActive, pMissing, pSusp] = await Promise.all([
+      postResend(activeEmail),
+      postResend(missingEmail),
+      postResend(suspendedEmail),
+    ]);
+    assert.deepEqual(pSusp, pActive, "POST /api/auth/signin/resend must match active account when unconfigured");
+    assert.deepEqual(pSusp, pMissing, "POST /api/auth/signin/resend must match missing account when unconfigured");
+
+    const sActive = await actAs("", () => loginActions.sendLink(null, form({ email: activeEmail })));
+    const sMissing = await actAs("", () => loginActions.sendLink(null, form({ email: missingEmail })));
+    const sSusp = await actAs("", () => loginActions.sendLink(null, form({ email: suspendedEmail })));
+    assert.equal(sSusp.value?.error, sActive.value?.error);
+    assert.equal(sSusp.value?.error, sMissing.value?.error);
+    assert.equal(sSusp.to?.pathname, sActive.to?.pathname);
+
+    // Password reset (mailPasswordLink) is also uniform across active, missing, and suspended
+    const rActive = (await actAs("", () => mailPasswordLink(activeEmail, "forgot"))).value;
+    const rMissing = (await actAs("", () => mailPasswordLink(missingEmail, "forgot"))).value;
+    const rSusp = (await actAs("", () => mailPasswordLink(suspendedEmail, "forgot"))).value;
+    assert.deepEqual(rSusp, rActive);
+    assert.deepEqual(rSusp, rMissing);
+  } finally {
+    process.env.RESEND_API_KEY = prevKey;
+  }
+});
+
+test("T19 (R1 #6): upload rejected due to suspension cleans up the newly stored object without touching other objects", async () => {
+  const { blobs } = await import("./db/schema");
+  const caller = await targetCaller();
+  const s = await suspendUser({ id: ADMIN_ID, email: ADMIN_EMAIL }, TARGET_ID, "Cleanup orphan upload");
+  assert.equal(s.status, "ok");
+
+  // Put an unrelated pre-existing object to ensure it is never touched
+  const otherKey = `${ORG_ID}/unrelated-keep-me.txt`;
+  await putObject(otherKey, new TextEncoder().encode("keep"), "text/plain");
+  const keysBefore = new Set((await db.select({ key: blobs.key }).from(blobs)).map((b) => b.key));
+
+  // keepUpload without f.key stores a fresh object and must delete it when suspended
+  await assert.rejects(
+    () =>
+      keepUpload(
+        caller,
+        {
+          name: "orphan-check.txt",
+          mime: "text/plain",
+          data: new TextEncoder().encode("temporary bytes"),
+        },
+        { by: Date.now() + 60_000, queued: false },
+      ),
+    /suspended/i,
+  );
+
+  // No new orphan object may remain in blobs
+  const keysAfter = new Set((await db.select({ key: blobs.key }).from(blobs)).map((b) => b.key));
+  assert.deepEqual([...keysAfter].sort(), [...keysBefore].sort(), "rejected upload must not leave any orphan object");
+
+  // Unrelated object must remain intact
+  const stillThere = await getObject(otherKey);
+  assert.ok(stillThere, "unrelated object must not be deleted");
 });

@@ -60,6 +60,7 @@ async function aiApp() {
   const [u] = await db.select().from(users).where(eq(users.id, "lin")), [m] = await membershipsOf({ id: u.id, email: u.email!, name: u.name });
   const verifier = "v".repeat(43), client = { id: "https://claude.ai/x", app: "Claude", redirectUri: "https://claude.ai/back", local: false } as never;
   const code = await connect(m, u.sessionVersion, client, { code_challenge: createHash("sha256").update(verifier).digest("base64url") });
+  assert.ok(code);
   const fields: Record<string, string> = { grant_type: "authorization_code", code, client_id: "https://claude.ai/x", redirect_uri: "https://claude.ai/back", code_verifier: verifier, resource: resource() };
   const got = await exchange((name) => fields[name], new Headers());
   assert.ok("access_token" in got);

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, ne } from "drizzle-orm";
+import { isUserActiveForShare } from "@/lib/account-status";
 import { contentLang, slidesText } from "@/lib/content-lang";
 import { withTransaction } from "@/lib/db";
 import { decks, deckTranslations, deckVersions, publicationLangs, publications, type orgs } from "@/lib/db/schema";
@@ -29,6 +30,8 @@ export class PublishRefused extends UserError {}
 export async function publishReportAs(userId: string, org: typeof orgs.$inferSelect, deck: typeof decks.$inferSelect, settings: PublishSettings | ((link: typeof publications.$inferSelect | null) => Promise<PublishSettings>) = {}, shown?: string) {
   const access = await accessFor(userId, org.id, deck);
   return withTransaction(async (tx) => {
+    // Lock order: users (FOR SHARE) before decks (FOR UPDATE), matching suspendUser and AI turn locks.
+    if (!(await isUserActiveForShare(tx, userId))) throw new PublishRefused(msg("forbidden"));
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new PublishRefused(deck.kind === "page" ? msg("page.missing") : msg("slides.missing"));
     // a free page's content is its current version; its markdown stays empty

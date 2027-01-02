@@ -71,7 +71,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     await tx.insert(deckSources).values({ deckId: deck.id, fileId: inserted.id }).onConflictDoNothing();
     return inserted;
   });
-  if (!row) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!row) {
+    await dropUpload(key);
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
   const columns = internalNames(row.sheets);
   const internal: InternalColumns | null = columns.length ? { columns, included: false } : null;
   return NextResponse.json({ fileId: row.id, name: row.name, status: row.status, error: row.error, internal } satisfies Refused);

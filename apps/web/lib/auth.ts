@@ -94,11 +94,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async signIn({ account, profile, user, email: mailStep }) {
       const by = providerOf(account?.provider);
       if (by) return arrive(by, profile);
-      if (account?.provider === "resend") {
+      if (account?.provider === "resend" && !mailStep?.verificationRequest) {
         const addr = user?.email?.trim().toLowerCase();
         if (addr) {
           const [u] = await db.select({ suspendedAt: users.suspendedAt }).from(users).where(eq(users.email, addr)).limit(1);
-          if (isSuspended(u)) return mailStep?.verificationRequest ? "/login?sent=1" : "/login?error=suspended";
+          if (isSuspended(u)) return "/login?error=suspended";
         }
       }
       return true;

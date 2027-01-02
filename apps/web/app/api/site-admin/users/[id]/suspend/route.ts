@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { suspendUser } from "@/lib/account-status";
+import { fromOurPage } from "@/lib/connect/request";
 import { CommitUnknown, logFailure } from "@/lib/errors";
 import { requireSiteAdminApi } from "@/lib/site-admin";
 
@@ -9,6 +10,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const auth = await requireSiteAdminApi();
   if (auth.status === 404) return new NextResponse(null, { status: 404 });
   if (auth.status === 403) return NextResponse.json({ error: "2fa_required" }, { status: 403 });
+  const contentType = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!fromOurPage(req.headers) || contentType !== "application/json") {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
 
   const body = (await req.json().catch(() => null)) as { reason?: unknown } | null;
   const reason = typeof body?.reason === "string" ? body.reason : "";
