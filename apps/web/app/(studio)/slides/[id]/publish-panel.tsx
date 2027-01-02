@@ -13,6 +13,7 @@ import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-fo
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { endOfDay, linkFields } from "@/lib/form-fields";
 import { langLabel } from "@/lib/langs";
+import { publishState } from "@/lib/slides/live";
 import type { OutdatedLangs } from "@/lib/slides/translations";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
@@ -46,6 +47,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
   const endsWithinDay = !!pub?.expiresAt && pub.expiresAt.getTime() !== endOfDay(fields.expiresAt, timeZone)?.getTime();
   const slides = deck.kind !== "page";
   const live = pub && !pub.revokedAt ? pub : null;
+  const state = publishState({ published: Boolean(live), revoked: Boolean(pub?.revokedAt), outdated });
   const expired = !!live && closedReason(live) === "expired";
   const today = dayIn(timeZone, new Date());
   const url = pub ? shareUrl(pub.slug) : null;
@@ -82,7 +84,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
                 )}
               </PublicLink>
               {!expired && <p className="mt-2 text-xs text-muted">{t("发布于 {a} · 最近更新 {b}", { a: fmtDate(live.publishedAt), b: fmtDate(live.updatedAt) })}</p>}
-              {outdated && !expired && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
+              {state === "outdated" && !expired && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
             </div>
             <div className="flex flex-wrap items-start gap-5">
               <div className="shrink-0 rounded-2xl border border-line p-2">
@@ -100,8 +102,8 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
         </>
       ) : (
         <div id="deck-share" className="scroll-mt-4">
-          <div className="text-[17px] font-semibold">{t(pub?.revokedAt ? "链接已撤回" : "还没有发布")}</div>
-          <p className="mt-1 text-sm text-muted">{t(pub?.revokedAt ? "重新发布会沿用同一个短链接，之前发给客户的链接会恢复可用。" : "发布后得到一个短链接和二维码，复制到 WhatsApp 或邮件里就能发。")}</p>
+          <div className="text-[17px] font-semibold">{t(state === "revoked" ? "链接已撤回" : "还没有发布")}</div>
+          <p className="mt-1 text-sm text-muted">{t(state === "revoked" ? "重新发布会沿用同一个短链接，之前发给客户的链接会恢复可用。" : "发布后得到一个短链接和二维码，复制到 WhatsApp 或邮件里就能发。")}</p>
         </div>
       )}
 

@@ -29,6 +29,14 @@ export type LiveSnapshot = {
   title?: string;
 };
 
+export type PublishState = "published" | "outdated" | "revoked" | "draft";
+
+/** Single source of truth for a project's link status, shared by project cards and the publish panel. */
+export function publishState(o: { published: boolean; revoked?: boolean; outdated?: boolean }): PublishState {
+  if (o.published) return o.outdated ? "outdated" : "published";
+  return o.revoked ? "revoked" : "draft";
+}
+
 /** Single check for whether a published project (slides or free page) has unpublished edits. */
 export function hasUnpublishedChanges(draft: DraftSnapshot, live: LiveSnapshot): boolean {
   if (draft.kind === "slides") {

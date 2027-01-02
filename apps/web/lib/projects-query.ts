@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DeckData } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { deckActivity, deckCharts, decks, deckValues, deckVersions, departments, members, publications, users, visits } from "@/lib/db/schema";
@@ -53,9 +53,13 @@ export async function withOpens(cards: ProjectCard[]): Promise<ProjectCard[]> {
       .where(inArray(publications.deckId, ids)).groupBy(publications.deckId),
     db.select({
       deckId: decks.id, kind: decks.kind, title: decks.title, theme: decks.theme,
-      markdown: decks.markdown, currentVersionId: decks.currentVersionId,
-      liveVersionId: publications.versionId, liveMarkdown: deckVersions.markdown,
-      liveHtml: deckVersions.html, liveData: deckVersions.data, liveSlideTitles: deckVersions.slideTitles,
+      currentVersionId: decks.currentVersionId,
+      liveVersionId: publications.versionId,
+      liveData: deckVersions.data, liveSlideTitles: deckVersions.slideTitles,
+      // Compare markdown in SQL and extract only <title>/data-theme so full HTML/markdown (~4 MB for 60 projects) is never transferred.
+      markdownDiff: sql<boolean>`${decks.markdown} IS DISTINCT FROM ${deckVersions.markdown}`,
+      liveTitleTag: sql<string | null>`substring(${deckVersions.html} from '(?i)<title[^>]*>[^<]*</title>')`,
+      liveThemeAttr: sql<string | null>`substring(${deckVersions.html} from ' data-theme="[^"]*"')`,
     })
       .from(publications)
       .innerJoin(decks, eq(decks.id, publications.deckId))
@@ -75,9 +79,15 @@ export async function withOpens(cards: ProjectCard[]): Promise<ProjectCard[]> {
   for (const r of chartRows) dataByDeck.get(r.deckId)!.charts[r.key] = r.data;
   const outdated = new Map<string, boolean>();
   for (const r of liveRows) {
-    const live = { versionId: r.liveVersionId, markdown: r.liveMarkdown, html: r.liveHtml, data: r.liveData, slideTitles: r.liveSlideTitles };
+    const live = {
+      versionId: r.liveVersionId,
+      markdown: r.markdownDiff ? "\0" : "",
+      html: (r.liveTitleTag ?? "") + (r.liveThemeAttr ?? ""),
+      data: r.liveData,
+      slideTitles: r.liveSlideTitles,
+    };
     outdated.set(r.deckId, r.kind === "slides"
-      ? hasUnpublishedChanges({ kind: "slides", title: r.title, theme: r.theme, markdown: r.markdown, data: dataByDeck.get(r.deckId) ?? { values: {}, charts: {} } }, live)
+      ? hasUnpublishedChanges({ kind: "slides", title: r.title, theme: r.theme, markdown: "", data: dataByDeck.get(r.deckId) ?? { values: {}, charts: {} } }, live)
       : hasUnpublishedChanges({ kind: "page", title: r.title, currentVersionId: r.currentVersionId }, live));
   }
   return cards.map((c) => (c.published ? { ...c, opens: opens.get(c.id) ?? c.opens, outdated: outdated.get(c.id) ?? false } : c));

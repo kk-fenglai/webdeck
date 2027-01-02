@@ -52,14 +52,15 @@ test("a deck stored before the note gets it at the end of its body, whatever the
   assert.equal(out.match(/id="wd-privacy"/g)?.length, 1);
 });
 
-test("a free page's privacy note lives at the end of its body (not pinned to the viewport) with the exact wording preserved", () => {
-  const note = pagePrivacyNote({ lang: "zh-CN", email: false });
-  const docOut = (pageDocument as (s: string, img: () => null, o: { badges: boolean; privacyNote?: string }) => string)("<!doctype html><html><body><main><p>民宿介绍</p></main></body></html>", () => null, { badges: false, privacyNote: note });
-  assert.ok(docOut.includes(privacyText({ kind: "page", lang: "zh-CN", email: false })), "exact Chinese wording preserved");
-  assert.ok(docOut.indexOf("<main><p>民宿介绍</p></main>") < docOut.indexOf('id="wd-privacy"'), "note is placed after page content");
-  assert.ok(docOut.indexOf('id="wd-privacy"') < docOut.lastIndexOf("</body>"), "note is inside body at the end");
-  assert.doesNotMatch(note, /position:\s*(?:fixed|sticky)/i, "note is not pinned/floating");
-  const wrapped = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc" });
-  assert.doesNotMatch(wrapped, /wd-privacy/, "frameWrapper no longer pins a bottom privacy bar");
-  assert.match(wrapped, /<iframe [^>]*style="position:fixed;inset:0;width:100%;height:100%;border:0"/);
+test("a free page's note stands outside the frame, and the frame gives it room", () => {
+  const note = pagePrivacyNote({ lang: "en", email: false });
+  const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", note });
+  assert.match(out, /<body style="[^"]*display:flex;flex-direction:column">/);
+  assert.match(out, /<iframe [^>]*style="flex:1;min-height:0;width:100%;border:0"><\/iframe><style>.*<\/style><div id="wd-privacy"/);
+  assert.match(note, /flex:none/, "note takes its own flex strip outside the iframe");
+  assert.doesNotMatch(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc" }), /wd-privacy/, "the studio preview has none");
+  // Customer page body must stay untouched so flex/fullscreen/snap/fixed-footer/script-redrawn layouts never break
+  const flexPage = `<!doctype html><html><body style="display:flex;align-items:center;justify-content:center"><div>card</div></body></html>`;
+  const docOut = pageDocument(flexPage, () => null, { badges: false });
+  assert.doesNotMatch(docOut, /wd-privacy/, "pageDocument does not inject privacy note into customer body");
 });

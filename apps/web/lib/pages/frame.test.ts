@@ -679,3 +679,23 @@ test("pageDocument renders [[待补充：…]] as yellow wd-todo badges and stri
   assert.match(out, /<code>\{\{\}\} \[\[待补充：代码\]\]<\/code>/);
   assert.match(out, /const x = "\[\[待补充：脚本\]\] \{\{\}\}"/);
 });
+
+test("pageDocument never corrupts quoted HTML attributes containing > before [[待补充]] or {{}}", () => {
+  const aTag = `<a title="面积 > 100㎡，[[待补充：面积]]">户型图</a>`;
+  const btnTag = `<button onclick="if(2>1){alert('[[待补充：总价]]')}">算总价</button>`;
+  const singleQ = `<button onclick='if(2>1){alert("[[待补充：单价]]")}'>单价</button>`;
+  const alpineTag = `<div x-data="{f:x=>x, s:'{{}}'}">ok</div>`;
+  const out = doc(`<!doctype html><html><body>${aTag}${btnTag}${singleQ}${alpineTag}<p>[[待补充：正文]]</p></body></html>`);
+  assert.ok(out.includes(aTag), "double-quoted title with > and [[待补充]] stays untouched");
+  assert.ok(out.includes(btnTag), "double-quoted onclick with > and [[待补充]] stays untouched");
+  assert.ok(out.includes(singleQ), "single-quoted onclick with > and [[待补充]] stays untouched");
+  assert.ok(out.includes(alpineTag), "attribute with => and {{}} stays untouched");
+  assert.ok(out.includes(`<span class="wd-todo">待补充：正文</span>`), "visible text outside attributes still gets badge");
+});
+
+test("pageDocument does not double-escape HTML entities inside [[待补充：…]]", () => {
+  const out = doc(`<!doctype html><html><body><p>[[待补充：研发 &amp; 售后]]</p><p>[[待补充：&quot;报价&quot;&nbsp;单]]</p></body></html>`);
+  assert.ok(out.includes(`<span class="wd-todo">待补充：研发 &amp; 售后</span>`), "preserves &amp; without double-escaping");
+  assert.ok(out.includes(`<span class="wd-todo">待补充：&quot;报价&quot;&nbsp;单</span>`), "preserves &quot; and &nbsp;");
+  assert.doesNotMatch(out, /&amp;(?:amp|quot|nbsp);/, "must not contain double-escaped entities");
+});
