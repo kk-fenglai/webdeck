@@ -26,6 +26,8 @@ const chart = (key, type, categories, series, unit) => ({
   series: series.map(([name, nums]) => ({ name, valueKeys: nums.map((value, i) => { const k = `${key}_${name}_${i}`; values[k] = { key: k, label: k, value, unit, source: null, edited: null }; return k; }) })),
 });
 values.hot = { key: "hot", label: "hot", value: 12, unit: "", source: null, edited: null };
+values.longspec = { key: "longspec", label: "longspec", value: "双层304不锈钢真空保温内胆，支持激光刻字定制与独立彩盒包装", unit: "", source: null, edited: null };
+values.unitprice = { key: "unitprice", label: "unitprice", value: "4,850", unit: "元", source: null, edited: null };
 const table = (head, rows) => [head, head.map(() => "---"), ...rows].map((r) => `| ${r.join(" | ")} |`).join("\n");
 
 const DECKS = {
@@ -72,13 +74,16 @@ const DECKS = {
       ["cover", "<!-- .class: cover -->\n# 保温杯出口方案"],
       ["bar8", "## 每月订单\n\n{{chart:bar8}}"],
       ["cols3", `## 规格对比\n\n${table(["项目", "Trail500", "Office350"], [["容量", "500毫升", "350 毫升"], ["保温时间", "在 95 °C 的热水中保温12小时以上", "8小时"], ["起订量", "每个颜色 1,000 个", "每个颜色 2,000 个"], ["型号", "WT-500-B", "WT-350-C"]])}`],
+      ["quote5", `## 报价明细\n\n${table(["项目", "型号", "数量", "单价", "小计"], [["主除尘器", "DC-900", "6台", "4,850元", "29,100元"], ["脉冲阀组", "PV-24", "12套", "1,200元", "14,400元"], ["合计", "", "", "", "171,800元"]])}`],
+      ["longcell", `## 长值与长网址\n\n${table(["项目", "规格", "数量", "单价", "小计"], [["定制保温杯", "{{v:longspec}}", "6台", "{{v:unitprice}}", "29,100元"], ["技术文档", "[https://example.com/specs/industrialdustcollector2026pdf](https://example.com/specs/industrialdustcollector2026pdf)", "1套", "1,200元", "1,200元"]])}`],
+      ["twohead", "## 两行表头\n\n<table><thead><tr><th>项目</th><th>规格型号</th><th>数量</th><th>单价</th><th>小计</th><th>交货周期</th></tr><tr><th>名称</th><th>编号</th><th>台</th><th>元</th><th>元</th><th>天</th></tr></thead><tbody><tr><td>主除尘器</td><td>DC-900-PRO</td><td>6</td><td>4,850</td><td>29,100</td><td>30</td></tr><tr><td>脉冲阀组</td><td>PV-24-STD</td><td>12</td><td>1,200</td><td>14,400</td><td>15</td></tr></tbody></table>"],
       ["end", "## 联系我们\n\n欢迎索取样品。"],
     ],
   },
 };
 const WIDTHS = [[360, 740], [390, 844], [768, 1024], [1440, 900]];
-const FITS = { en: ["bar4", "line", "cols2", "cols3", "cols4", "rows30"], ar: ["bar4", "line", "cols3"], zh: ["bar8", "cols3"] };
-const SCROLLS = { en: ["bar8", "cols6", "split"], ar: ["cols6"], zh: [] };
+const FITS = { en: ["bar4", "line", "cols2", "cols3", "cols4", "cols6", "rows30"], ar: ["bar4", "line", "cols3", "cols6"], zh: ["bar8", "cols3", "quote5", "longcell"] };
+const SCROLLS = { en: ["bar8", "split"], ar: [], zh: ["twohead"] };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const problems = [];
@@ -112,15 +117,18 @@ async function visit(slug, lang, url, [width, height]) {
         const text = document.createTreeWalker(td, NodeFilter.SHOW_TEXT), chars = [];
         for (let n; (n = text.nextNode());) for (let k = 0; k < n.length; k++) { const r = document.createRange(); r.setStart(n, k); r.setEnd(n, k + 1); chars.push({ c: n.data[k], y: r.getBoundingClientRect().top }); }
         const all = chars.map((c) => c.c).join("");
-        return [...all.matchAll(/\d[\d.,]* ?(?:°C|ml|pcs|hours|days|毫升|小时|个|مل|ساعة)|USD [\d.]+|WT-\d+-[A-Z]/g)].filter((m) => {
+        return [...all.matchAll(/\d[\d.,]* ?(?:°C|ml|pcs|hours|days|毫升|小时|个|元|台|套|مل|ساعة)|USD [\d.]+|WT-\d+-[A-Z]/g)].filter((m) => {
           const ys = chars.slice(m.index, m.index + m[0].length).filter((c) => c.c !== " ").map((c) => c.y);
           return Math.max(...ys) - Math.min(...ys) > 8;
         }).map((m) => m[0]);
       });
+      const table = f.querySelector("table");
       return {
         name, height: f.getBoundingClientRect().height, hidden: box ? box.scrollWidth - box.clientWidth : 0, clash, broken,
         hint: !!f.querySelector(".wd-swipe"), textPx: svg ? Math.min(...[...svg.querySelectorAll("text")].map((t) => t.getAttribute("font-size") * scale)) : null,
         rows: [...f.querySelectorAll("tr")].filter((r) => r.getClientRects().length && r.querySelector("td")).length, folded: !!f.querySelector(".wd-more"),
+        stacked: !!table?.classList.contains("wd-stack"),
+        headRows: table ? [...table.querySelectorAll("thead tr")].filter((r) => r.getClientRects().length).length : 0,
       };
     });
     window.scrollTo(0, document.documentElement.scrollHeight);
@@ -137,6 +145,7 @@ async function visit(slug, lang, url, [width, height]) {
       if (s.name === "rows30" && !(s.folded && s.rows === 10)) bad(`30-row table shows ${s.rows} rows`);
       if (lang === "en" && s.name === "cols3" && (s.folded || s.rows !== 8)) bad(`8-row table shows ${s.rows} rows`);
       if (!phone) continue;
+      if (s.name === "twohead" && (s.stacked || s.headRows < 2)) bad(`twohead should not stack and must keep both header rows visible (stacked=${s.stacked}, headRows=${s.headRows})`);
       if (FITS[lang].includes(s.name)) {
         if (s.hidden > 0 || s.hint) bad(`${s.name} hides ${s.hidden}px, hint ${s.hint}`);
         for (const c of s.clash) bad(`${s.name}: ${c}`);
