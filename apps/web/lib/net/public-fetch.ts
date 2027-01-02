@@ -10,6 +10,9 @@ import { msg } from "@/lib/i18n/errors";
 /** The URL is not one this server will fetch. The reason is shown to the person who gave the URL. */
 export class UrlRefused extends UserError {}
 
+/** Whether `text` is one IP address and nothing else. */
+export const isIpAddress = (text: string): boolean => isIP(text) !== 0;
+
 const NOT_PUBLIC = new BlockList();
 for (const [net, bits] of [
   ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
