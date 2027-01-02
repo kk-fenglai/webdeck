@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, withTransaction } from "@/lib/db";
 import { apiTokens, users } from "@/lib/db/schema";
-import { notSaved, type UserError } from "@/lib/errors";
+import { logFailure, notSaved, writeRefused, type UserError } from "@/lib/errors";
 import { loginUrl } from "@/lib/next-path";
 import { currentUser, requireMembership, requireSpace } from "@/lib/tenant";
 import { disconnect } from "@/lib/connect/connections";
@@ -43,8 +43,14 @@ export async function revokeApiToken(id: string): Promise<void> {
 }
 
 /** Ends the connection of an app the caller signed in to. Pages made with it stay. */
-export async function disconnectApp(id: string): Promise<void> {
+export async function disconnectApp(id: string): Promise<{ ok: true } | { ok: false; error: Message }> {
   const m = await requireMembership();
-  await disconnect(m.user.id, String(id));
+  try {
+    await disconnect(m.user.id, String(id));
+  } catch (e) {
+    logFailure("failed", e, { stage: "save" });
+    return { ok: false, error: writeRefused(e) ? msg("app.disconnect") : msg("step.unknown") };
+  }
   revalidatePath("/settings/account");
+  return { ok: true };
 }

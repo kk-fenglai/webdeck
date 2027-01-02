@@ -73,7 +73,8 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
   const end = async (row: AppRow) => {
     if (!window.confirm(beforeDisconnect(t, row))) return;
     setAppError(null);
-    try { await disconnectApp(row.id); } catch (e) { setAppError(noAnswer(e, "step.unknown")); return; }
+    const r = await disconnectApp(row.id).catch((e) => ({ ok: false as const, error: noAnswer(e, "step.unknown") }));
+    if (!r.ok) { setAppError(r.error); return; }
     router.refresh();
   };
 

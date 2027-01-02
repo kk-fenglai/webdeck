@@ -55,6 +55,7 @@ export const ERRORS = {
   "page.busyBy": { zh: "{name} 正在让 AI 修改，请稍等", en: "{name} is having the AI edit this page. Please wait." },
   "token.name": { zh: "请给令牌起个名字", en: "Give the token a name" },
   "token.limit": { zh: "令牌数量已到上限，请先撤销不用的", en: "You have reached the token limit. Revoke one you no longer use first" },
+  "app.disconnect": { zh: "没能断开，请重试", en: "Could not disconnect, please try again" },
 
   // what one account may use (lib/account-limits); they name no number and no plan
   "balance.low": {

@@ -7,7 +7,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { glossary, knowledgeFiles, members, productCards, type CardField, type CardSource } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin, type Membership } from "@/lib/tenant";
-import { describeFailure, logFailure, UserError } from "@/lib/errors";
+import { describeFailure, logFailure, UserError, writeRefused } from "@/lib/errors";
 import type { Edits, Fields, FormSaved } from "@/lib/form-edits";
 import { cardFields, termFields } from "@/lib/form-fields";
 import { saveForm, toWrite } from "@/lib/save-form";
@@ -37,7 +37,7 @@ export async function importUrl(space: string, formData: FormData) {
     [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: title.slice(0, 120) || url, kind: "url", sourceUrl: url, size: pages.reduce((s, p) => s + p.text.length, 0), pages, pageCount: pages.length, uploadedBy: m.user.id }).returning();
   } catch (e) {
     logFailure("failed", e, { stage: "import url" });
-    redirect(`/knowledge?${errorQuery(msg("step.unknown"))}`);
+    redirect(`/knowledge?${errorQuery(writeRefused(e) ? msg("save.failed") : msg("step.unknown"))}`);
   }
   after(() => extractNewFile(m.org.id, row.id, requestedAt));
   revalidatePath("/knowledge");

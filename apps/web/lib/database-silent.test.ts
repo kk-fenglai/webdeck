@@ -248,14 +248,14 @@ test("an update from an AI app nobody is sure of is not said to have saved nothi
   assert.equal((await db.select().from(deckVersions)).length, 2);
 });
 
-test("importing a URL whose storing nobody is sure of says nobody knows; a real fetch failure keeps its own words", async () => {
+test("importing a URL whose storing nobody is sure of says nobody knows; a real fetch failure keeps its own words; a DB refusal says not saved", async () => {
   await inCompany();
   mock.method(BlockList.prototype, "check", () => false);
-  let failFetch = false;
+  let mode: "ok" | "fail" | "nul" = "ok";
   const site = createServer((_, res) => {
-    if (failFetch) { res.statusCode = 500; res.end("boom"); return; }
+    if (mode === "fail") { res.statusCode = 500; res.end("boom"); return; }
     res.setHeader("content-type", "text/html");
-    res.end("<title>K-200</title><p>K-200 machine</p>");
+    res.end(mode === "nul" ? "<title>K-200</title><p>bad&#0;text</p>" : "<title>K-200</title><p>K-200 machine</p>");
   });
   await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
@@ -264,7 +264,7 @@ test("importing a URL whose storing nobody is sure of says nobody knows; a real 
     assert.equal(to?.pathname, "/knowledge");
     assert.equal(to?.searchParams.get("error"), "step.unknown");
     assert.equal((await db.select().from(knowledgeFiles)).length, 1);
-    failFetch = true;
+    mode = "fail";
     const failed = await as(() => knowledge.importUrl("org", form({ url })));
     assert.equal(failed.to?.pathname, "/knowledge");
     const err = errorInUrl(failed.to?.searchParams.get("error") ?? undefined);
@@ -272,10 +272,21 @@ test("importing a URL whose storing nobody is sure of says nobody knows; a real 
     assert.match(sentence("zh", err!), /^抓取失败/);
     assert.match(sentence("en", err!), /^Fetch failed/);
     assert.equal((await db.select().from(knowledgeFiles)).length, 1);
+    mode = "nul";
+    const denied = await as(() => knowledge.importUrl("org", form({ url })));
+    assert.equal(denied.to?.pathname, "/knowledge");
+    assert.deepEqual(errorInUrl(denied.to?.searchParams.get("error") ?? undefined), msg("save.failed"));
+    assert.equal((await db.select().from(knowledgeFiles)).length, 1);
   } finally {
     site.close();
     site.closeAllConnections();
   }
+});
+
+test("disconnecting an app: DB refusal says not disconnected, lost answer says nobody knows", async () => {
+  await inCompany();
+  assert.deepEqual((await as(() => tokens.disconnectApp("bad\0id"))).value, { ok: false, error: msg("app.disconnect") });
+  assert.deepEqual((await refused(/delete from "connections"/, () => as(() => tokens.disconnectApp("conn-1")))).value, { ok: false, error: msg("step.unknown") });
 });
 
 test("a connector file upload whose storing nobody is sure of is not said to have failed to keep the file", async () => {

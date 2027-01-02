@@ -189,6 +189,27 @@ for (const lang of LANGS) as(`${lang}, an access key: made and the answer lost, 
   assert.equal((await db.select().from(apiTokens)).length, 1);
 });
 
+for (const lang of LANGS) as(`${lang}, disconnecting a connected app: DB refusal says not disconnected, lost answer says nobody knows`, async () => {
+  const app = { id: "bad\0id", app: "Claude", space: "Kaiyue", createdAt: "2026-01-01", lastUsedAt: null, latest: false };
+  const tab = await openTab("slides", {}, { lang, screen: async () => createElement(ApiTokens, { space: "org", apps: [app], tokens: [], endpoint: "https://allpage.example/api/mcp" }) });
+  leave = tab.leave;
+  const btn = makeT(lang)("断开"), unsure = sentence(lang, msg("step.unknown"));
+  tab.replies.push(true);
+  await tab.press(btn);
+  await wait(tab, "no alert shown", () => tab.text().includes(unsure) || /没能断开|Could not disconnect/.test(tab.text()));
+  assert.ok(!tab.text().includes(unsure), `DB refusal must not say unsure: ${tab.text()}`);
+  assert.match(tab.text(), /没能断开|Could not disconnect/);
+  await tab.leave();
+  await breaks(/delete from "connections"/, async () => {
+    const tab2 = await openTab("slides", {}, { lang, screen: async () => createElement(ApiTokens, { space: "org", apps: [{ ...app, id: "conn-1" }], tokens: [], endpoint: "https://allpage.example/api/mcp" }) });
+    leave = tab2.leave;
+    tab2.replies.push(true);
+    await tab2.press(btn);
+    await wait(tab2, "nobody is told", () => tab2.text().includes(unsure));
+    assert.ok(tab2.text().includes(unsure));
+  });
+});
+
 as("a new project: what was typed stays, and it is not said to have failed", async () => {
   await db.delete(decks);
   let root!: { all: () => { tagName: string; props: Record<string, unknown> }[] };
