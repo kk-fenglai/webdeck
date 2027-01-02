@@ -1,8 +1,9 @@
 // Pure helpers for the report studio UI and its server actions: which values a slide uses, manual edits,
 // failed chat turns, and what the preview shows while a turn is streaming. No DB, no React.
 import { computeDerived, formatValue, isPercentFraction, percentText, type DeckChart, type DeckData, type DeckValue } from "../../../../packages/deck/src/data";
+import type { SlideReplacement } from "./attempts";
 import { checkDerived } from "./derived";
-import { assembleMarkdown } from "./turn";
+import { assembleMarkdown, assembleReplacedSlides } from "./turn";
 
 const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
 const CHART_REF = /\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g;
@@ -106,9 +107,16 @@ export function markFailedTurns<M extends { role: "user" | "assistant" }>(messag
 
 /**
  * The Markdown the preview shows while a turn streams. Whole-deck turns keep the old deck until the first new
- * slide arrives, then show only the new slides; slide turns replace the selected slide with what has arrived.
+ * slide arrives, then show only the new slides; targeted `<slide replace="N">` turns replace only those slides.
  */
-export function previewMarkdown(base: string, streamed: string[], slideIndex: number | null): string {
+export function previewMarkdown(base: string, streamed: string[], slideIndex: number | null, replacements?: SlideReplacement[]): string {
+  if (replacements?.some((r) => r.markdown.trim())) {
+    try {
+      return assembleReplacedSlides(base, replacements);
+    } catch {
+      return base;
+    }
+  }
   if (!streamed.some((s) => s.trim())) return base;
   try {
     return assembleMarkdown(base, streamed, slideIndex);

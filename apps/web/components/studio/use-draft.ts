@@ -30,6 +30,8 @@ export function useDraft(o: {
   onBusy: () => void;
   /** A text that was not used is now in the version list. `instead`: the words that took the place of this person's, and where. */
   onKept: (instead: { source: string; slide: number; offset: number } | null) => void;
+  /** Called when a server draft merged into the local text (on refresh, auto-save, or conflict resolution). */
+  onMerged?: (before: string, after: string) => void;
   /** Whether something is typed that is not in the text yet. */
   loose: (text: string) => boolean;
 }) {
@@ -85,6 +87,7 @@ export function useDraft(o: {
   };
   /** From here on the text contains `draft`, and shows `text`; what differs is still to be saved. */
   const showOver = (draft: SavedDraft, text: string) => {
+    const before = now.current.text;
     server.current = draft;
     sent.current = [];
     unsaved.current = text === draft.markdown ? null : text;
@@ -93,6 +96,7 @@ export function useDraft(o: {
     arrive(text, "other");
     setState(unsaved.current === null ? "saved" : "pending");
     remember();
+    if (text !== before) told.current.onMerged?.(before, text);
   };
 
   /** Takes in the server's draft. False when only the person can say how. */
@@ -258,11 +262,12 @@ export function useDraft(o: {
     hasUnsaved: () => unsaved.current !== null,
     mark: () => server.current.mark,
     changedAt: () => server.current.changedAt,
-    /** The page was read from the server again. An answer older than what is known here changes nothing; returns whether it was newer. */
-    arrived: (draft: SavedDraft): boolean => {
-      if (draft.changedAt <= server.current.changedAt) return false;
-      if (takeIn(draft) && unsaved.current !== null) void flush();
-      return true;
+    /** The page was read from the server again. An answer older than what is known here changes nothing; returns the resulting draft and whether it merged in (false when a conflict left the shown text unchanged). */
+    arrived: (draft: SavedDraft): { markdown: string; merged: boolean } | null => {
+      if (draft.changedAt <= server.current.changedAt) return null;
+      const merged = takeIn(draft);
+      if (merged && unsaved.current !== null) void flush();
+      return { markdown: now.current.text, merged };
     },
     /** The server replaced the draft at this studio's own request: an AI turn, an earlier version. */
     replaced: (text: string, mark: string, by: By) => {

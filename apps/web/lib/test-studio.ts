@@ -69,7 +69,7 @@ const store = () => {
 };
 
 /** What the server has of the project; a test changes it as a colleague, or a turn, would. */
-export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; versionId: string | null; versions: VersionRow[]; data: object; money: Money | null; currentVersion: number | null; lock?: { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; token?: string; versionId: string | null; changedAt?: string } };
+export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; versionId: string | null; versions: VersionRow[]; data: object; money: Money | null; currentVersion: number | null; access?: typeof ACCESS; lock?: { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; token?: string; versionId: string | null; changedAt?: string } };
 type Said = { event: string; data: unknown };
 /** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
 export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
@@ -160,8 +160,9 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     const key = `${reads} ${at} ${entries[at].read}`;
     if (key === propsOf) return props;
     propsOf = key;
-    const canEdit = ["edit", "manage"].includes(ACCESS.level);
-    const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, money: project.money, access: ACCESS, watermark: null, liveVersion: project.published && !project.expired ? 1 : null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
+    const access = project.access ?? ACCESS;
+    const canEdit = ["edit", "manage"].includes(access.level);
+    const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, money: project.money, access, watermark: null, liveVersion: project.published && !project.expired ? 1 : null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
     props = kind === "slides"
       ? { ...common, deck: { id: "d1", space: "s", title: "报价", theme: "vault", lang: "zh-CN", period: "", departmentId: "dep", department: "", owner: "", submitted: false, customerName: "", customerCountry: "" },
         markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: project.data, people: {}, brand: {}, versions: project.versions, currentVersion: project.currentVersion,

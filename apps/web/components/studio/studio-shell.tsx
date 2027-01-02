@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore, type CSSProperties, type Poi
 import { ArrowLeft, MessageSquare, PanelLeft } from "lucide-react";
 import { useT } from "@/components/i18n";
 import type { PanelKey } from "@/lib/studio-kinds";
-import { PageList } from "./page-list";
+import { PageList, type PageListActions } from "./page-list";
 
 /**
  * Full-viewport three-pane studio shared by reports and proposals: thin top bar, page list (left),
@@ -29,7 +29,7 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
   subtitle?: ReactNode;
   actions?: ReactNode;
   /** Slide titles for the left list; left out for a page that has no slides, where the left pane holds only its sources. */
-  pages?: { titles: string[]; current: number | null; onSelect: (i: number) => void };
+  pages?: { titles: string[]; current: number | null; onSelect: (i: number) => void; actions?: PageListActions };
   assets?: ReactNode;
   /** Given a way to open the tool panels, which a phone keeps in a closed drawer. */
   canvas: ReactNode | ((openTools: () => void) => ReactNode);
@@ -90,12 +90,12 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
 
       <div className="flex min-h-0 flex-1">
         {hasLeft && <aside aria-label={t("页面")}
-          className={`${drawer === "pages" ? "flex" : "hidden"} absolute inset-y-0 left-0 z-20 w-[220px] max-w-[85vw] flex-col border-r border-line bg-sidebar lg:static lg:z-auto lg:flex lg:shrink-0`}>
+          className={`${drawer === "pages" ? "flex" : "hidden"} absolute inset-y-0 left-0 z-20 w-[260px] max-w-[85vw] flex-col border-r border-line bg-sidebar lg:static lg:z-auto lg:flex lg:w-[248px] lg:shrink-0`}>
           {pages && (
             <>
-              <div className="shrink-0 px-5 pb-1.5 pt-4 text-xs text-muted">{t("页面")}</div>
+              <div className="shrink-0 px-4 pb-1.5 pt-4 text-xs text-muted">{t("页面")}</div>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <PageList pages={pages.titles} current={pages.current} onSelect={(i) => { pages.onSelect(i); setDrawer(null); }} />
+                <PageList pages={pages.titles} current={pages.current} onSelect={(i) => { pages.onSelect(i); setDrawer(null); }} actions={pages.actions} />
               </div>
             </>
           )}

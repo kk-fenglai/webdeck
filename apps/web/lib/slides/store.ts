@@ -18,8 +18,9 @@ import { checkDerived } from "./derived";
 import { mergeValues } from "./merge";
 import { includesInternal } from "./internal-choice";
 import { validateValues, type SourceFile } from "./sources";
+import type { SlideReplacement } from "./attempts";
 import type { Rejected } from "./stream";
-import { assembleMarkdown, carryReferencedValues, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
+import { assembleMarkdown, assembleReplacedSlides, carryReferencedValues, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
 import { TurnAborted } from "@/lib/pages/lock";
 import { msg } from "@/lib/i18n/errors";
 
@@ -77,7 +78,10 @@ function slideNow(before: string, now: string, index: number): number | null {
  */
 export async function saveTurn(opts: {
   deck: Deck; org: Org; userId: string; instruction: string; slideIndex: number | null;
-  slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string;
+  slides: string[];
+  /** Targeted `<slide replace="N">` replacements (0-based `index`); when non-empty, only these slides are replaced. */
+  replacements?: SlideReplacement[];
+  values: DeckValue[]; charts: DeckChart[]; reply: string;
   /** The language the AI said the deck is written in; null when it named none. A turn on one slide leaves the deck's as it is. */
   lang: string | null;
   /** The language of the notices, which are read together with the reply. */
@@ -92,7 +96,8 @@ export async function saveTurn(opts: {
   lockToken?: Date;
 }): Promise<{ versionId: string; markdown: string; data: DeckData; notices: string[] }> {
   const { deck, org, userId, slideIndex } = opts;
-  const scope = slideIndex === null ? "deck" : "slide";
+  const targeted = Boolean(opts.replacements?.length);
+  const scope = targeted || slideIndex !== null ? "slide" : "deck";
   const incomingValues = dedupeByKey(opts.values);
   const incomingCharts = dedupeByKey(opts.charts);
   const citedCards = [...new Set(incomingValues.flatMap((v) => (v.source?.kind === "card" ? [v.source.cardId] : [])))];
@@ -106,9 +111,21 @@ export async function saveTurn(opts: {
     if (!fresh) throw new UserError(msg("slides.missing"));
     if (opts.lockToken && (fresh.lockedBy !== userId || fresh.lockedUntil?.getTime() !== opts.lockToken.getTime())) throw new TurnAborted();
     await opts.pay?.(tx);
-    const at = slideIndex === null ? null : slideNow(deck.markdown, fresh.markdown, slideIndex);
-    const replaces = slideIndex === null ? fresh.markdown === deck.markdown : at !== null;
-    const markdown = replaces ? assembleMarkdown(fresh.markdown, opts.slides, at) : assembleMarkdown(deck.markdown, opts.slides, slideIndex);
+    let replaces: boolean;
+    let markdown: string;
+    let at: number | null = null;
+    if (targeted) {
+      const mapped = opts.replacements!.map((r) => ({ index: slideNow(deck.markdown, fresh.markdown, r.index), markdown: r.markdown }));
+      replaces = mapped.every((m) => m.index !== null);
+      markdown = replaces
+        ? assembleReplacedSlides(fresh.markdown, mapped.map((m) => ({ index: m.index!, markdown: m.markdown })))
+        : assembleReplacedSlides(deck.markdown, opts.replacements!);
+      if (replaces && mapped.length === 1) at = mapped[0].index!;
+    } else {
+      at = slideIndex === null ? null : slideNow(deck.markdown, fresh.markdown, slideIndex);
+      replaces = slideIndex === null ? fresh.markdown === deck.markdown : at !== null;
+      markdown = replaces ? assembleMarkdown(fresh.markdown, opts.slides, at) : assembleMarkdown(deck.markdown, opts.slides, slideIndex);
+    }
     const [valueRows, chartRows] = await Promise.all([
       tx.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deck.id)).for("update"),
       tx.select({ key: deckCharts.key, data: deckCharts.data }).from(deckCharts).where(eq(deckCharts.deckId, deck.id)).for("update"),
@@ -129,16 +146,19 @@ export async function saveTurn(opts: {
       if (opts.lockToken) await tx.update(decks).set({ lockedBy: null, lockedUntil: null }).where(eq(decks.id, deck.id));
       return { versionId: kept.id, markdown: fresh.markdown, data: { values: current, charts: currentCharts }, notices };
     }
-    const lang = slideIndex !== null ? fresh.lang : opts.lang ?? contentLang(slidesText(markdown), fresh.lang);
+    const lang = scope === "slide" ? fresh.lang : opts.lang ?? contentLang(slidesText(markdown), fresh.lang);
     const title = await followOwnTitle(tx, fresh, coverTitle(markdown));
     renamed = title !== fresh.title;
     const { version } = await replaceDraft(fresh, org, userId, "kept:before-ai", { markdown, data, note: opts.instruction.slice(0, 200), as: { title, lang } }, tx);
 
     const labels = Object.fromEntries([...Object.values(current), ...incomingValues].map((v) => [v.key, v.label]));
-    const written = opts.slides.filter((x) => x.trim()).length;
+    const written = targeted ? 1 : opts.slides.filter((x) => x.trim()).length;
     const shared = at === null ? [] : otherSlideNotices({
       slides: reportSlides(markdown), written: [at, at + written], before: { values: current, charts: currentCharts }, after: data,
     }, opts.noticeLang);
+    const writtenText = targeted
+      ? assembleMarkdown("", opts.replacements!.map((r) => r.markdown), null)
+      : scope === "deck" ? markdown : assembleMarkdown("", opts.slides, null);
     const notices = [...turnNotices({
       labels,
       dropped: [...opts.rejected, ...validation.dropped],
@@ -146,7 +166,7 @@ export async function saveTurn(opts: {
       corrected: validation.corrected.filter((c) => !current[c.key]?.edited),
       sourceChanged: merged.sourceChanged,
       mismatched: checked.mismatched,
-    }, opts.noticeLang), ...wordingNotices(slidesText(slideIndex === null ? markdown : assembleMarkdown("", opts.slides, null)), opts.noticeLang), ...shared];
+    }, opts.noticeLang), ...wordingNotices(slidesText(writtenText), opts.noticeLang), ...shared];
     await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices: notices.length ? notices : null });
     if (opts.lockToken) await tx.update(decks).set({ lockedBy: null, lockedUntil: null }).where(eq(decks.id, deck.id));
     return { versionId: version.id, markdown, data, notices };

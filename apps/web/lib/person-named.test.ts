@@ -235,12 +235,12 @@ test("a title asked for on another slide than the cover is not the project's nam
   const id = await made("slides", provisionalTitle(SAID), true);
   await writes("slides", id, "保温杯报价");
   await types(id, "# 保温杯报价\n\n---\n\n# 参数\n");
-  await turn("slides", id, { answer: ANSWER.slides("产品参数"), message: "标题改成「产品参数」", slideIndex: 1 });
+  await turn("slides", id, { answer: ANSWER.slides("产品参数").replace("<slide>", '<slide replace="2">'), message: "标题改成「产品参数」", slideIndex: 1 });
   assert.match((await read(id)).markdown, /# 保温杯报价[^]*# 产品参数/, "the AI changed the second slide");
   assert.equal(await name(id), "保温杯报价");
   await types(id, "# 餐桌报价\n\n---\n\n# 产品参数\n");
   assert.equal(await name(id), "餐桌报价");
-  await turn("slides", id, { answer: ANSWER.slides("春季新品"), message: "标题改成「春季新品」", slideIndex: 0 });
+  await turn("slides", id, { answer: ANSWER.slides("春季新品").replace("<slide>", '<slide replace="1">'), message: "标题改成「春季新品」", slideIndex: 0 });
   assert.equal(await name(id), "春季新品", "asked for on the cover, it is");
 });
 
@@ -249,7 +249,7 @@ test("a title asked for on another slide does not keep the project from followin
     const id = await made("slides", provisionalTitle(SAID), true);
     await writes("slides", id, "保温杯报价");
     await types(id, "# 保温杯报价\n\n---\n\n# 参数\n");
-    await turn("slides", id, { answer: ANSWER.slides(asked), message: `标题改成「${asked}」`, slideIndex: 1 });
+    await turn("slides", id, { answer: ANSWER.slides(asked).replace("<slide>", '<slide replace="2">'), message: `标题改成「${asked}」`, slideIndex: 1 });
     assert.equal(await name(id), "保温杯报价");
     for (const cover of covers) { await types(id, `# ${cover}\n`); assert.equal(await name(id), cover); }
   }

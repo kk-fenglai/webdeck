@@ -325,9 +325,8 @@ at("a number that could not be saved does not count once no slide has it", async
   await tab.does(() => (field().props.onBlur as () => void)());
   assert.equal(tab.state(), "Not saved yet");
   assert.ok(await tab.leaving(), "the browser asks before the tab is closed");
-  await tab.press("Advanced");
   tab.replies.push(true);
-  await tab.press("Delete slide");
+  await tab.press("Delete slide 3");
   await says(tab, "Saved");
   assert.ok(!(await tab.leaving()), "the browser still asks");
   await tab.press("Undo");

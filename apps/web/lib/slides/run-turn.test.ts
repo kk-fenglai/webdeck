@@ -115,13 +115,13 @@ test("after two repairs the turn fails with the last call's own reason and saves
 
 test("a one-slide change that is cut off is asked for again, and its slide is shown once at its own place", async () => {
   const t = turn([
-    ["<slide>\n## 改到一半", end("truncated")],
-    [slide("## 改好的第三页"), "<reply>改了第三页</reply>", end()],
+    ['<slide replace="3">\n## 改到一半', end("truncated")],
+    ['<slide replace="3">\n## 改好的第三页\n</slide>', "<reply>改了第三页</reply>", end()],
   ], { slideIndex: 2 });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.slides(), [[2, "## 改好的第三页"]]);
   assert.equal(t.calls[1].repair?.kind, "retry");
-  assert.match(reportMessages(t.calls[1])[0].content, /Change only slide 3[\s\S]*output length limit/);
+  assert.match(reportMessages(t.calls[1])[0].content, /currently viewing slide 3[\s\S]*output length limit/);
 });
 
 test("a turn that keeps nothing starts over only once", async () => {
@@ -178,7 +178,7 @@ test("each part the model starts is reported as it opens, and saving is reported
 });
 
 test("a one-slide change reports the slide it is writing at its own place", async () => {
-  const t = turn([[ "<slide>\n## 二", "改\n</slide><reply>改好了</reply>", end()]], { slideIndex: 1 });
+  const t = turn([['<slide replace="2">\n## 二', "改\n</slide><reply>改好了</reply>", end()]], { slideIndex: 1 });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.events.filter((ev) => ev.type === "writing").map((ev) => ev.type === "writing" && ev.part === "slide" && ev.index), [1]);
 });
