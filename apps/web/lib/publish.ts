@@ -1,14 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import { revalidatePath } from "next/cache";
 import { and, desc, eq, ne, notInArray } from "drizzle-orm";
 import { buildDeck, esc, readerData, type Audience, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { senderOf } from "@/lib/author";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
-import { followTitle } from "@/lib/first-turn";
+import { followOwnTitle, showNewName } from "@/lib/project-name";
+import { recordEdit } from "@/lib/project-activity";
 import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, knowledgeFiles } from "@/lib/db/schema";
-import { logFailure, UserError } from "@/lib/errors";
+import { UserError } from "@/lib/errors";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
@@ -16,6 +16,7 @@ import { documentTitle, publicHtml, publishedTitle, shareDescription, themeOf, w
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { isTranslationOf } from "@/lib/slides/translations";
 import { markOf, nextVersion, writeDraft, type KeptNote, type ReplacedNote } from "@/lib/slides/draft";
+import { TurnAborted } from "@/lib/pages/lock";
 import { msg } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
@@ -123,30 +124,32 @@ export async function currentPageVersion(deckId: string): Promise<{ versionId: s
 /**
  * Saves a free page's HTML source as its next version, with the assistant's reply and its notices when there is one, in one transaction.
  * The deck row is locked first, so two saves cannot take the same version number, and the save fails with page.stale
- * unless the page is still at `base`, the version the turn started from (null for a first draft). A page still named after a
- * message to the AI, or after its last version's <title>, takes the document's <title> as its name (followTitle). `lang` is the language its writer named.
+ * unless the page is still at `base`, the version the turn started from (null for a first draft). A page nobody
+ * named takes the document's <title> as its name (followOwnTitle). `lang` is the language its writer named.
  */
-export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: { text: string; notices: string[] }, lang?: string | null, pay?: (tx: Tx) => Promise<unknown>): Promise<{ versionId: string; version: number }> {
+export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: { text: string; notices: string[] }, lang?: string | null, pay?: (tx: Tx) => Promise<unknown>, lock?: { userId: string; token: Date }): Promise<{ versionId: string; version: number }> {
   const { saved, renamed } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new UserError(msg("page.missing"));
+    if (lock && (fresh.lockedBy !== lock.userId || fresh.lockedUntil?.getTime() !== lock.token.getTime())) throw new TurnAborted();
     if (fresh.currentVersionId !== base) throw new UserError(msg("page.stale"));
-    const [before] = base ? await tx.select({ html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.id, base)).limit(1) : [];
-    const said = await tx.select({ content: deckMessages.content }).from(deckMessages).where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user"))).orderBy(deckMessages.createdAt);
-    const title = followTitle(fresh.title, before ? documentTitle(before.html) : null, documentTitle(html), said.map((s) => s.content));
+    const title = await followOwnTitle(tx, fresh, documentTitle(html));
     const version = await nextVersion(tx, deck.id);
     const [row] = await tx.insert(deckVersions).values({
-      deckId: deck.id, version, markdown: "", html, slides: 1, slideTitles: [title ?? fresh.title], note: note.slice(0, 200), createdBy: userId,
+      deckId: deck.id, version, markdown: "", html, slides: 1, slideTitles: [title], note: note.slice(0, 200), createdBy: userId,
     }).returning();
-    await tx.update(decks).set({ currentVersionId: row.id, lang: lang ?? contentLang(pageText(html), fresh.lang), updatedAt: new Date(), ...(title ? { title } : {}) }).where(eq(decks.id, deck.id));
+    await tx.update(decks).set({
+      currentVersionId: row.id,
+      lang: lang ?? contentLang(pageText(html), fresh.lang),
+      updatedAt: new Date(),
+      ...(lock ? { lockedBy: null, lockedUntil: null } : {}),
+    }).where(eq(decks.id, deck.id));
     if (reply) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply.text, notices: reply.notices.length ? reply.notices : null });
     await pay?.(tx);
-    return { saved: { versionId: row.id, version }, renamed: !!title };
+    return { saved: { versionId: row.id, version }, renamed: title !== fresh.title };
   });
-  // the version is committed: a failed cache refresh must not report the turn as unsaved
-  if (renamed) {
-    try { revalidatePath("/home"); } catch (e) { logFailure("revalidate after page rename", e); }
-  }
+  if (renamed) showNewName();
+  await recordEdit(userId, deck.id);
   return saved;
 }
 

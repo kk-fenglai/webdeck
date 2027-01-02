@@ -25,9 +25,9 @@ test("amounts", () => {
   assert.deepEqual([-290_125, 4_709_875, 10].map((n) => dollars(n, 4)), ["−$0.2901", "$4.7099", "<$0.0001"]);
 });
 
-test("what was read counts the files with words, up to where the text is cut", () => {
+test("what was read counts the deduplicated files with words in full", () => {
   const file = (text: string) => ({ id: "f", pages: [{ page: 1, text }], sheets: null });
   assert.deepEqual(readOf([file("three small words"), file("")]), { files: 1, read: 3 });
   assert.deepEqual(readOf([{ id: "s", pages: [], sheets: [{ name: "A", range: "A1:B1", truncated: false, cells: { A1: { v: "Cup", t: "s" }, B1: { v: 2, t: "n" } } }] }]), { files: 1, read: 2 });
-  assert.deepEqual(readOf([file("one two"), file("three")], 7), { files: 1, read: 2 });
+  assert.deepEqual(readOf([file("one two"), file("one two"), file("three")]), { files: 2, read: 3 });
 });

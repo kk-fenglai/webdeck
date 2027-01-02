@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { blobs } from "@/lib/db/schema";
 import { filled } from "@/lib/env";
+import { TRANSFER_MS } from "@/lib/extract/read-limits";
 
 const s3cfg = process.env.S3_BUCKET && process.env.S3_ENDPOINT && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY
   ? { bucket: process.env.S3_BUCKET, endpoint: process.env.S3_ENDPOINT, region: filled(process.env.S3_REGION) ?? "auto", accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY }
@@ -10,11 +11,8 @@ const s3cfg = process.env.S3_BUCKET && process.env.S3_ENDPOINT && process.env.S3
 
 export const storageMode = s3cfg ? "s3" : "db";
 
-/**
- * How long one file may take on its way to or from the store, tries and all: 50 MB at 4.5 Mbit/s. A function that uses it
- * needs time for the rest of its work too (store-limits.test.ts). The browser's own upload (presignPut) does not come by here.
- */
-export const TRANSFER_MS = 90_000;
+/** For one file on its way to or from the store. The browser's own upload (presignPut) does not come by here. */
+export { TRANSFER_MS };
 /** Nothing is transferred, and the person is waiting for a file that is gone from the database already. */
 const DELETE_MS = 10_000;
 

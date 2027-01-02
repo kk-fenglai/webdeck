@@ -14,7 +14,7 @@ import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
 import { db } from "./db";
 import { decks, deckTranslations, knowledgeFiles, members, orgs, publications, users } from "./db/schema";
 import { SOURCE_KEPT } from "./slides/translations";
-import { publishDeck } from "./publish";
+import { createPageVersion, publishDeck } from "./publish";
 import { putObject } from "./storage";
 
 process.env.AUTH_SECRET = "only-for-this-test";
@@ -124,4 +124,46 @@ test("an uploaded file opens in the browser only when its bytes are a PDF or a p
     assert.match(res.headers.get("content-disposition")!, type ? /^inline;/ : /^attachment;/);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
   }
+});
+
+test("a free page's link names its project to the browser's storage, the same after every publish, and says so only when the page keeps something", async () => {
+  const [org] = await db.select().from(orgs).where(eq(orgs.id, "org"));
+  const page = async () => (await db.insert(decks).values({ orgId: "org", ownerId: "admin", kind: "page", title: "Quiz", lang: "en", markdown: "" }).returning())[0];
+  const publish = async (id: string, script: string) => {
+    const [deck] = await db.select().from(decks).where(eq(decks.id, id));
+    await createPageVersion(deck, `<!DOCTYPE html><html lang="en"><head><title>Quiz</title></head><body><p>Quiz</p><script>${script}</script></body></html>`, "admin", "", deck.currentVersionId);
+    const [saved] = await db.select().from(decks).where(eq(decks.id, id));
+    const pub = await publishDeck(saved, org, "admin");
+    return (await get(link, `/p/${pub.slug}`, { slug: pub.slug })).text();
+  };
+  const [quiz, other] = [await page(), await page()], keeping = 'parent.postMessage({type:"wd:store:get",id:1},"*")';
+  const first = await publish(quiz.id, keeping), second = await publish(quiz.id, `${keeping};2`), plain = await publish(other.id, "1");
+  for (const html of [first, second]) {
+    assert.ok(html.includes(`"wd:page:${quiz.id}"`));
+    assert.match(html, /is not sent to us/);
+  }
+  assert.ok(plain.includes(`"wd:page:${other.id}"`) && !plain.includes(quiz.id));
+  assert.doesNotMatch(plain, /is not sent to us/);
+
+  // Studio preview wraps the free page with auto-recovery (ttl + ping/ready) and still blocks unauthenticated requests
+  const previewRes = await get(preview, `/api/decks/${quiz.id}/preview`, { id: quiz.id });
+  assert.equal(previewRes.status, 200);
+  const previewHtml = await previewRes.text();
+  assert.match(previewHtml, /wd:ping/);
+  assert.match(previewHtml, /wd:ready/);
+  assert.doesNotMatch(previewHtml, /,E=0\?/);
+
+  // Static cover thumbnail omits expiry probing (E=0) while keeping load-failure recovery
+  const coverRes = await get(cover as never, `/api/projects/${quiz.id}/cover`, { id: quiz.id });
+  assert.equal(coverRes.status, 200);
+  const coverHtml = await coverRes.text();
+  assert.match(coverHtml, /,E=0\?/);
+  const anonHeaders = new Headers({ host: "localhost:3000", "x-forwarded-proto": "http" });
+  const anonCookies = new ResponseCookies(new Headers());
+  const anonReq = { type: "request", phase: "action", headers: anonHeaders, cookies: anonCookies, mutableCookies: anonCookies, userspaceMutableCookies: anonCookies };
+  await assert.rejects(
+    () => workAsyncStorage.run({ route: `/api/decks/${quiz.id}/preview`, incrementalCache: {} } as never, () =>
+      workUnitAsyncStorage.run(anonReq as never, () => preview.GET(new NextRequest(`http://localhost:3000/api/decks/${quiz.id}/preview`, { headers: anonHeaders }), { params: Promise.resolve({ id: quiz.id }) }))),
+    (err: { digest?: string }) => typeof err?.digest === "string" && err.digest.startsWith("NEXT_REDIRECT;replace;/login;"),
+  );
 });

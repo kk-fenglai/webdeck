@@ -2,9 +2,10 @@
 import { cookies } from "next/headers";
 import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, ne, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { addDeck } from "@/lib/account-limits";
+import { whyNotStart } from "@/lib/charging";
 import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, decks, departments, members, users } from "@/lib/db/schema";
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
@@ -15,9 +16,11 @@ import { listVersions } from "@/lib/slides/versions";
 import { isTranslationOf, SOURCE_KEPT } from "@/lib/slides/translations";
 import { markOf, writeDraft } from "@/lib/slides/draft";
 import { applyManualEdit } from "@/lib/slides/studio";
+import { followOwnTitle } from "@/lib/project-name";
+import { recordEdit } from "@/lib/project-activity";
 import { periodFor } from "@/lib/slides/period";
 import { contentLang, slidesText } from "@/lib/content-lang";
-import { nextTitle, pageLang } from "@/lib/first-turn";
+import { coverTitle, pageLang } from "@/lib/first-turn";
 import { keepVersion, pushLanguages, revokePublication } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
@@ -73,8 +76,10 @@ const shared = (id: string, action: Action) => spaceDeck(id, action, () => true)
 /**
  * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
  * `period`, in the author's interface language; without one it belongs to its author alone until shared.
+ * `auto`: nobody chose the title. With `aiWrites` the AI is about to write it, and nothing is made when the balance is
+ * too low for that.
  */
-export async function startReport(space: string, input: { departmentId?: string | null; period?: string; title?: string; theme?: string }): Promise<{ id: string } | { error: Message }> {
+export async function startReport(space: string, input: { departmentId?: string | null; period?: string; title?: string; auto?: boolean; theme?: string; aiWrites?: boolean }): Promise<{ id: string } | { error: Message }> {
   const m = await requireSpace(space);
   const given = String(input.title ?? "").trim().slice(0, 120);
   let dept: typeof departments.$inferSelect | undefined;
@@ -89,11 +94,14 @@ export async function startReport(space: string, input: { departmentId?: string 
   }
   const title = given || report?.title;
   if (!title) return { error: msg("project.name") };
+  const low = input.aiWrites ? await whyNotStart(m.user.id, false) : null;
+  if (low) return { error: low };
   const made = await attempt(() => withTransaction((tx) => addDeck(tx, {
     orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
     lang: report?.lang ?? pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
-  })));
+  }, { auto: input.auto === true })));
   if (!made.ok) return { error: made.error };
+  await recordEdit(m.user.id, made.value.id);
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
   return { id: made.value.id };
@@ -147,6 +155,7 @@ export async function updateValue(deckId: string, key: string, value: number | s
     await tx.update(decks).set({ updatedAt: new Date() }).where(eq(decks.id, deckId));
     return true;
   });
+  if (saved) await recordEdit(m.user.id, deckId);
   const now = await loadDeckData(deckId);
   return saved ? { ok: true, value: now } : { ok: false, error: msg("value.changed"), latest: now };
 }
@@ -183,19 +192,20 @@ export async function saveReportText(deckId: string, markdown: string, base: str
     // a page of an earlier release sends none
     if (typeof base !== "string") throw new UserError(msg("slides.outdated"));
     const changedAt = new Date();
-    const title = nextTitle(deck.title, deck.markdown, markdown);
-    const set = {
-      markdown, lang: contentLang(slidesText(markdown), deck.lang), updatedAt: changedAt,
-      // a name given since the deck was read stays
-      ...(title ? { title: sql`case when ${decks.title} = ${deck.title} then ${title} else ${decks.title} end` } : {}),
-    };
-    const written = !keepReplaced ? await writeDraft(db, deckId, base, set, { unlessHeld: true }) : await withTransaction(async (tx) => {
+    const set = { markdown, lang: contentLang(slidesText(markdown), deck.lang), updatedAt: changedAt };
+    // on Neon every transaction opens a connection, and most of what is typed leaves the cover as it is
+    const newCover = coverTitle(markdown) !== coverTitle(deck.markdown);
+    const written = !keepReplaced && !newCover ? await writeDraft(db, deckId, base, set, { unlessHeld: true }) : await withTransaction(async (tx) => {
       const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
       if (!fresh || !(await writeDraft(tx, deckId, base, set, { unlessHeld: true }))) return false;
-      if (fresh.markdown.trim()) await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
+      if (newCover) await followOwnTitle(tx, fresh, coverTitle(markdown));
+      if (keepReplaced && fresh.markdown.trim()) await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
       return true;
     });
-    if (written) return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
+    if (written) {
+      await recordEdit(m.user.id, deckId);
+      return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
+    }
 
     const [now] = await db.select().from(decks).where(eq(decks.id, deckId)).limit(1);
     if (!now) throw new UserError(msg("slides.missing"));
@@ -225,16 +235,18 @@ export async function keepReportText(deckId: string, markdown: string): Promise<
 
 /** Theme switch from the studio's theme tag. Takes effect in the preview at once and in the next version. */
 export async function setReportTheme(deckId: string, theme: string): Promise<void> {
-  await slides(deckId, "edit");
+  const { m } = await slides(deckId, "edit");
   if (!isThemeSlug(theme)) throw new Error("主题不存在");
   await db.update(decks).set({ theme, updatedAt: new Date() }).where(eq(decks.id, deckId));
+  await recordEdit(m.user.id, deckId);
   revalidatePath(`/slides/${deckId}`);
 }
 
 /** Marks the report as submitted (only submitted reports are read by later boss Q&A). */
 export async function submitReport(deckId: string): Promise<void> {
-  await slides(deckId, "edit");
+  const { m } = await slides(deckId, "edit");
   await db.update(decks).set({ submittedAt: new Date(), updatedAt: new Date() }).where(eq(decks.id, deckId));
+  await recordEdit(m.user.id, deckId);
   revalidatePath(`/slides/${deckId}`);
   revalidatePath("/home");
 }

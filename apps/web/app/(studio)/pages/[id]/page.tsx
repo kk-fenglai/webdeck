@@ -2,7 +2,7 @@ import { openStudio } from "@/lib/editor-url";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
-import { receiptsIn, receiptsOfReplies } from "@/lib/charging";
+import { moneyOf, receiptsIn, receiptsOfReplies } from "@/lib/charging";
 import { currentProject } from "@/lib/tenant";
 import { levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
@@ -79,6 +79,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       versions={versions}
       liveVersion={pub && !closedReason(pub) ? pub.version : null}
       published={canEdit && pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
+      money={canEdit ? await moneyOf(m.user.id, lock.state === "mine") : null}
       lock={lock}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} blocked={blockedIn(current?.html ?? "")} published={initialQuery.published}

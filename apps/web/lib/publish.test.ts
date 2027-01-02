@@ -8,6 +8,7 @@ import { deckMessages, decks, deckSources, deckTranslations, deckVersions, depar
 import { SOURCE_KEPT } from "./slides/translations";
 import { createPageVersion, loadPublication, publishDeck, renderDeckHtml, replaceDraft, snapshotLanguages, type PublishSettings } from "./publish";
 import { provisionalTitle } from "./first-turn";
+import { markAutoNamed } from "./project-name";
 import { slidesPage } from "./reader-page";
 import { publishReportAs } from "./slides/publishing";
 import { replaceDeckData } from "./slides/store";
@@ -267,12 +268,13 @@ test("a change to the title or the customer shows in no language of the link bef
   assert.match((await d.served()).en.html, /<title>内部代号<\/title>[\s\S]*Slides for 秘密客户/);
 });
 
-/** A free page called `title` with one version, whose own <title> is `own`. */
-async function freePage(title: string, own: string) {
+/** A free page called `title` with one version, whose own <title> is `own`. `auto`: nobody chose its name. */
+async function freePage(title: string, own: string, { auto = false } = {}) {
   const [owner] = await db.insert(users).values({ email: `${crypto.randomUUID()}@example.com` }).returning();
   const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: crypto.randomUUID() }).returning();
   await db.insert(members).values({ orgId: org.id, userId: owner.id, role: "admin" });
   const [deck] = await db.insert(decks).values({ orgId: org.id, ownerId: owner.id, kind: "page", title, lang: "en" }).returning();
+  if (auto) await withTransaction((tx) => markAutoNamed(tx, deck));
   const fresh = async () => (await db.select().from(decks).where(eq(decks.id, deck.id)))[0];
   const save = async (n: number, own_ = own) => createPageVersion(await fresh(), `<!doctype html><html lang="en"><head><title>${own_}</title></head><body>${n}</body></html>`, owner.id, "note", (await fresh()).currentVersionId);
   await save(1);
@@ -314,8 +316,8 @@ test("a free page published before its title was recorded keeps it, and once ren
   assert.equal(await untitled.shown(), "Kaiyue");
 });
 
-test("a free page's name follows its <title> while it came from there, and a name the author chose stays", async () => {
-  const p = await freePage("Spring fair", "Spring fair");
+test("a free page's name follows its <title> while nobody chose it, and a name the author chose stays", async () => {
+  const p = await freePage("Spring fair", "Spring fair", { auto: true });
   await p.publish();
   await p.save(2, "Q&amp;A &lt;live&gt;");
   assert.equal(await p.name(), "Q&A <live>");
@@ -325,14 +327,14 @@ test("a free page's name follows its <title> while it came from there, and a nam
   await p.save(3, "[[To confirm: name]]");
   assert.equal(await p.name(), "Q&A <live>", "a placeholder names nothing");
   await p.save(4, "Later");
-  assert.equal(await p.name(), "Q&A <live>", "the version before had no title of its own to follow");
+  assert.equal(await p.name(), "Later");
   await p.rename("My own name");
   await p.save(5, "Another");
   assert.equal(await p.name(), "My own name");
 });
 
 test("going back to an earlier version takes its <title> back", async () => {
-  const p = await freePage("First", "First");
+  const p = await freePage("First", "First", { auto: true });
   await p.save(2, "Second");
   assert.equal(await p.name(), "Second");
   await p.save(1, "First");
@@ -341,7 +343,7 @@ test("going back to an earlier version takes its <title> back", async () => {
 
 test("a page still named after its first sentence is named by the first version that has a title", async () => {
   const sentence = "Make a page for the spring fair, with a short survey at the end";
-  const p = await freePage(provisionalTitle(sentence), "[[To confirm: name]]");
+  const p = await freePage(provisionalTitle(sentence), "[[To confirm: name]]", { auto: true });
   await p.say(sentence);
   await p.save(2, "Spring fair");
   assert.equal(await p.name(), "Spring fair");
@@ -349,7 +351,7 @@ test("a page still named after its first sentence is named by the first version 
 
 test("a page whose request names its title keeps that title, whatever its <title> says", async () => {
   const sentence = "Make a page for the spring fair. Title: Fair Offers. Three products";
-  const p = await freePage(provisionalTitle(sentence), "[[To confirm: name]]");
+  const p = await freePage(provisionalTitle(sentence), "[[To confirm: name]]", { auto: true });
   await p.say(sentence);
   await p.save(2, "Welcome to the spring fair");
   assert.equal(await p.name(), "Fair Offers");
@@ -357,7 +359,7 @@ test("a page whose request names its title keeps that title, whatever its <title
 
 test("a <title> over the name's length is cut the same way each time, so the name goes on following it", async () => {
   const long = `${"a".repeat(119)}\u{1F389} fair`;
-  const p = await freePage("Start", "Start");
+  const p = await freePage("Start", "Start", { auto: true });
   await p.save(2, long);
   assert.equal(await p.name(), "a".repeat(119));
   await p.save(3, `${"b".repeat(119)} c&#0;d`);

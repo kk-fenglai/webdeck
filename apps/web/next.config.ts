@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
     })),
     // A form that is now the window for a new project, which ?new= opens with that kind chosen.
     { source: "/pages/new", destination: "/home?new=page", permanent: false },
+    // Old "Recent" view merged into "My projects".
+    { source: "/recent", destination: "/home?view=mine", permanent: false },
   ],
   // How an AI app finds out where to sign in; the standards fix these addresses.
   rewrites: async () => [
@@ -21,9 +23,9 @@ const nextConfig: NextConfig = {
   // No answer of the API is a page to find in a search, whether it is a document, a picture or a PDF.
   headers: async () => [
     { source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
-    // Where someone lets an AI app in: no other site may show it in a frame, and no address with a request in it is passed on.
+    // Where someone lets an AI app in or hands files to it: no other site may show it in a frame, and no address with a request in it is passed on.
     // Without form-action: browsers would hold the way back to the app against it.
-    { source: "/connect", headers: [
+    { source: "/connect/:path*", headers: [
       { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }, { key: "X-Frame-Options", value: "DENY" },
       { key: "Referrer-Policy", value: "strict-origin" }, { key: "X-Robots-Tag", value: "noindex" }, { key: "Cache-Control", value: "private, no-store" },
     ] },
@@ -36,6 +38,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/decks/*/pdf": ["@sparticuz/chromium", "playwright-core", "@fontsource-variable/noto-sans-sc", "@fontsource-variable/noto-serif-sc"]
       .map((name) => `../../node_modules/${name}/**`),
+    // the program that reads an uploaded file, for the ways a file comes in; scripts/check-reader.mjs reads two files with it
+    ...Object.fromEntries(["/api/slides/*/files", "/api/mcp/files", "/api/mcp", "/api/connect/files", "/api/knowledge"].map((route) => [route, [".reader/reader.cjs"]])),
   },
   turbopack: {
     rules: {

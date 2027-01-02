@@ -4,7 +4,8 @@ import { atOnce, migrated, skip } from "../db/real-postgres";
 import test, { after, before, beforeEach, describe } from "node:test";
 import assert from "node:assert/strict";
 import { db } from "../db";
-import { connections, connectionSecrets, members, orgs, rateLimits, users } from "../db/schema";
+import { connections, connectionSecrets, knowledgeFiles, members, orgs, rateLimits, users } from "../db/schema";
+import { filesOf, saveInBatch } from "./files";
 import { allows, asks, calls, CLAUDE, codeIn, connected, documents, internet, renew, SITE, trade, type Got } from "./test-app";
 
 process.env.NEXT_PUBLIC_APP_URL = SITE;
@@ -47,5 +48,16 @@ describe("at the same moment", { skip }, () => {
     const { refresh } = await connected(LIN), counted = async () => (await db.select().from(rateLimits)).reduce((sum, { count }) => sum + count, 0), was = await counted();
     await atOnce("select key from rate_limits for update", [], Array.from({ length: 4 }, () => () => renew(refresh)));
     assert.equal(await counted(), was + 4);
+  });
+
+  test("of four files that come to the last two places of a batch, two are kept and none replaces another", async () => {
+    const file = (name: string) => ({ orgId: "a", name, kind: "text" as const, uploadedBy: "lin" });
+    for (let i = 0; i < 8; i++) assert.ok(await saveInBatch("batch", file(`early ${i}`)));
+    const all = await atOnce("lock table knowledge_files in share mode", [], Array.from({ length: 4 }, (_, i) => () => saveInBatch("batch", file(`late ${i}`))));
+    const kept = all.map((r) => (r.status === "fulfilled" ? r.value?.name : String(r.reason)));
+    assert.equal(kept.filter(Boolean).length, 2, String(kept));
+    const names = (await db.select({ name: knowledgeFiles.name }).from(knowledgeFiles)).map((f) => f.name).sort();
+    assert.deepEqual(names, [...Array.from({ length: 8 }, (_, i) => `early ${i}`), ...kept.filter((n) => n !== undefined)].sort());
+    assert.equal((await filesOf({ user: { id: "lin" }, org: { id: "a" } } as Parameters<typeof filesOf>[0], "batch")).length, 10);
   });
 });

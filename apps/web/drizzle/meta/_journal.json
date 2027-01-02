@@ -169,6 +169,20 @@
       "when": 1798470024118,
       "tag": "0023_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798635276388,
+      "tag": "0024_auto_titles",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798830553141,
+      "tag": "0025_deck_activity",
+      "breakpoints": true
     }
   ]
 }

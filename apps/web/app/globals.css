@@ -17,6 +17,15 @@
   --font-display: var(--font-space-grotesk), "PingFang SC", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
 }
 
+/* components/studio/canvas.tsx: where the slide buttons are on a phone. Stacked from the height at which the slide between
+   them, (height - 144px) * 16/9 wide, is as wide as beside them, 100vw - 68px. Turned into a height: 56.25vw + 105.75px. */
+@custom-variant stacked { @media (orientation: portrait) { @container canvas (height >= calc(56.25vw + 105.75px)) { @slot; } } }
+@custom-variant beside {
+  @media (orientation: landscape) { @slot; }
+  @media (orientation: portrait) { @container canvas (height < calc(56.25vw + 105.75px)) { @slot; } }
+}
+@custom-variant low { @container canvas (height < 112px) { @slot; } }
+
 html, body { overflow-x: clip; }
 html[data-menu-open] .preview-box::after { content: ""; position: absolute; inset: 0; } /* components/use-menu.ts */
 html { background: #ffffff; color: #0d0d0d; -webkit-font-smoothing: antialiased; }
@@ -26,6 +35,11 @@ html[lang="zh-CN"] [class*="tracking-"] { letter-spacing: 0; }
 @media (prefers-reduced-motion: no-preference) { .home-enter { animation: home-enter .35s ease-out both; } }
 @keyframes turn-step { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: no-preference) { .turn-step { animation: turn-step .25s ease-out both; } }
+/* A refused press: the reason turns dark for a moment. Nothing moves for who asked for less motion. */
+@keyframes refused { from, to { background: #0d0d0d; color: #ffffff; } }
+@keyframes nudge { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.refused { animation: refused .9s step-end; }
+@media (prefers-reduced-motion: no-preference) { .refused { animation: refused .9s step-end, nudge .15s ease-in-out 2; } }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
@@ -53,4 +67,8 @@ html[lang="zh-CN"] [class*="tracking-"] { letter-spacing: 0; }
   .note-warn { @apply rounded-2xl bg-surface px-4 py-2 text-sm font-semibold text-text; }
   .bar { @apply h-[3px] overflow-hidden rounded-full bg-surface; }
   .bar > i { @apply block h-full rounded-full bg-[#0d0d0d]; }
+}
+
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px; }
 }

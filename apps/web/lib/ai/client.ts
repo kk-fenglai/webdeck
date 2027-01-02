@@ -196,8 +196,8 @@ export async function logRun(row: { orgId: string; deckId?: string | null; userI
   } catch (e) { logFailure("logRun", e, { kind: row.kind, deck: row.deckId ?? undefined }); }
 }
 
-/** What a call used that was answered and still failed. */
-export const usageOfFailed = (e: unknown): Usage | null => (e instanceof LengthFinishReasonError ? (e as { usage?: Usage | null }).usage ?? null : null);
+/** What a call used that was answered and still failed; undefined when it was not answered. */
+export const usageOfFailed = (e: unknown): Usage | null | undefined => (e instanceof LengthFinishReasonError ? (e as { usage?: Usage | null }).usage ?? null : undefined);
 
 /** True when a structured call stopped at its token limit before the answer was complete. */
 export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonError;

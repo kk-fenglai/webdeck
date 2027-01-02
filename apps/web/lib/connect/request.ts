@@ -16,6 +16,12 @@ export function atOwnAddress(headers: Headers): boolean {
   return !host || host === new URL(issuer()).host;
 }
 
+/** Whether a page of this site sent the request. A browser names the sender in every POST, and no page can change that. */
+export function fromOurPage(headers: Headers): boolean {
+  const host = (headers.get("x-forwarded-host") ?? headers.get("host"))?.split(",")[0].trim().toLowerCase();
+  return !!host && URL.parse(headers.get("origin") ?? "")?.host === host;
+}
+
 /** What a request without a valid token is told: where to read how to sign in. `had`: it came with one, which does not count or no longer does. */
 export const signInHere = (had: boolean) => `Bearer ${had ? 'error="invalid_token", ' : ""}resource_metadata="${appUrl("/.well-known/oauth-protected-resource/api/mcp")}"`;
 

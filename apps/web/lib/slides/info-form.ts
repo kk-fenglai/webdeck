@@ -5,6 +5,8 @@ import { decks, departments } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import type { Edits, Fields, FormSaved } from "@/lib/form-edits";
 import { msg } from "@/lib/i18n/errors";
+import { nameByPerson } from "@/lib/project-name";
+import { recordEdit } from "@/lib/project-activity";
 import { projectHref } from "@/lib/projects";
 import { isEdits, saveForm, toWrite } from "@/lib/save-form";
 import { forgetInternal } from "@/lib/slides/internal-choice";
@@ -37,11 +39,14 @@ export async function saveInfo(m: Membership, deck: Deck, edits: Edits, fieldsOf
     const period = departmentId ? ("period" in set ? set.period.trim().slice(0, 32) : fresh.period) || null : null;
     if (moves && deck.kind !== "page" && departmentId && !period) throw new UserError(msg("department.period"));
     const customer = (k: "customerName" | "customerCountry") => (k in set ? set[k].trim().slice(0, 120) || null : fresh[k]);
-    const [now] = await tx.update(decks).set({ title, departmentId, period, customerName: customer("customerName"), customerCountry: customer("customerCountry"), updatedAt: new Date() }).where(eq(decks.id, deck.id)).returning();
+    // `set` leaves out a name the project already has, which is the person's choice all the same
+    if ("title" in edits) await nameByPerson(tx, deck.id, title);
+    const [now] = await tx.update(decks).set({ departmentId, period, customerName: customer("customerName"), customerCountry: customer("customerCountry"), updatedAt: new Date() }).where(eq(decks.id, deck.id)).returning();
     if (departmentId !== fresh.departmentId) await forgetInternal(deck.id, tx);
     return fieldsOf(now);
   });
   if (saved.ok) {
+    await recordEdit(m.user.id, deck.id);
     revalidatePath(projectHref(deck));
     revalidatePath("/home");
   }

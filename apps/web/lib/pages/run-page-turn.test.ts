@@ -1,5 +1,5 @@
 import "../connector/test-env";
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { LengthFinishReasonError } from "openai/core/error";
 import OpenAI from "openai";
@@ -42,11 +42,12 @@ function turn(o: {
   current?: string | null; draft?: Stream; rewrite?: Part[]; edit?: EditAnswer | Error | ((signal: AbortSignal) => Promise<EditAnswer>);
   acquire?: (n: number, renew: boolean) => boolean; lock?: ReturnType<typeof fakeLock>;
   signal?: AbortSignal; beforeSave?: () => void; clock?: ReturnType<typeof fakeClock>;
-  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void; over?: number; message?: string; uiLang?: "zh" | "en";
+  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void; over?: number; used?: Awaited<ReturnType<PageTurnIo["resolveImages"]>>["used"]; message?: string; uiLang?: "zh" | "en";
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
   const saved: { html: string; note: string; base: string | null; reply: string | undefined; notices: string[] | undefined; lang: string | null | undefined }[] = [];
+  const replied: { deckId: string; slideIndex: number | null; reply: string }[] = [];
   const released: string[] = [];
   const logs: Parameters<PageTurnIo["log"]>[0][] = [];
   const imageCalls: { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal }[] = [];
@@ -71,12 +72,16 @@ function turn(o: {
       o.onImages?.(r.signal);
       r.onProgress?.(0, 1);
       r.onProgress?.(1, 1);
-      return { html: r.html, generated: o.over ? 0 : 1, uploaded: 0, leftover: o.over ? 0 : 2, over: o.over ?? 0, failed: 0, used: [] };
+      return { html: r.html, generated: o.over ? 0 : 1, uploaded: 0, leftover: o.over ? 0 : 2, over: o.over ?? 0, failed: 0, used: o.used ?? [] };
     },
     save: async (_deck, html, _userId, note, base, reply, lang) => {
       o.beforeSave?.();
       saved.push({ html, note, base, reply: reply?.text, notices: reply?.notices, lang });
       return { versionId: "v-new", version: 2 };
+    },
+    reply: async (r) => {
+      o.beforeSave?.();
+      replied.push({ deckId: r.deckId, slideIndex: r.slideIndex, reply: r.reply });
     },
     acquire: async (deckId, userId, a) => (takes.push(a.renew), o.lock ? o.lock.acquire(deckId, userId, a) : o.acquire ? o.acquire(++acquires, a.renew) : true),
     release: async (deckId, userId) => { released.push(deckId); await o.lock?.release(deckId, userId); },
@@ -92,7 +97,7 @@ function turn(o: {
     attachments: [{ id: "f-1", name: "logo.png", text: "a logo", isImage: true }],
     signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), lockHeld: o.lockHeld,
   }, io);
-  return { outcome, calls, events, saved, released, logs, imageCalls, takes };
+  return { outcome, calls, events, saved, replied, released, logs, imageCalls, takes };
 }
 
 test("the first turn drafts the whole page, fills images and saves it", async () => {
@@ -394,4 +399,106 @@ test("a reply without a usable mark, or no reply at all, gets the interface lang
     await en.outcome;
     assert.equal(en.saved[0].reply, `The page is updated.\n\n${EN_NOTE}`);
   }
+});
+
+test("a picture that came without its cost is in the server log once, with the page; one that said it is not", async () => {
+  const log = mock.method(console, "error", () => {});
+  process.env.BILLING_ENABLED = "1";
+  try {
+    const paid = { input_tokens: 1, output_tokens: 1, cost_micros: 40_000 };
+    const said = (usage: typeof paid | null) => [DOC, { stop: "complete" as const, usage }];
+    assert.equal((await turn({ draft: said(paid), used: [paid, null] }).outcome).status, "saved");
+    const lines = log.mock.calls.map((c) => c.arguments.join(" "));
+    assert.equal(lines.length, 1, lines.join("\n"));
+    assert.match(lines[0], /AI call without a cost .*"deck":"deck-1".*"code":"no-usage"/);
+    assert.doesNotMatch(lines[0], /标题|Q3/);
+  } finally { delete process.env.BILLING_ENABLED; log.mock.restore(); }
+});
+
+test("an answer-only edit replies without rewriting, drawing images, or creating a new version", async () => {
+  const t = turn({
+    current: GEN_PAGE,
+    message: "有多少题？",
+    edit: { mode: "answer", reply: "目前有 3 道题。", replyLang: "zh-CN", usage: null },
+  });
+  assert.deepEqual(await t.outcome, { status: "replied", reply: "目前有 3 道题。" });
+  assert.deepEqual(t.calls, ["edit"]);
+  assert.equal(t.saved.length, 0);
+  assert.equal(t.imageCalls.length, 0);
+  assert.deepEqual(t.replied, [{ deckId: "deck-1", slideIndex: null, reply: "目前有 3 道题。" }]);
+  assert.deepEqual(t.events.map((e) => e.type), ["saving", "reply"]);
+  assert.equal(t.logs.length, 1);
+  assert.equal(t.logs[0].input.mode, "answer");
+  assert.deepEqual(t.released, ["deck-1"]);
+});
+
+test("an answer-only edit with an empty reply fails without rewriting or saving", async () => {
+  const t = turn({
+    current: DOC,
+    message: "有多少题？",
+    edit: { mode: "answer", reply: "   ", replyLang: "zh-CN", usage: null },
+  });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.incomplete") });
+  assert.deepEqual(t.calls, ["edit"]);
+  assert.equal(t.saved.length, 0);
+  assert.equal(t.replied.length, 0);
+  assert.deepEqual(t.released, ["deck-1"]);
+});
+
+test("an answer-only edit stopped before saving its reply returns aborted and saves nothing", async () => {
+  const { TurnAborted } = await import("./lock");
+  const t = turn({
+    current: DOC,
+    message: "有多少题？",
+    edit: { mode: "answer", reply: "目前有 3 道题。", replyLang: "zh-CN", usage: null },
+    beforeSave: () => { throw new TurnAborted(); },
+  });
+  assert.deepEqual(await t.outcome, { status: "aborted" });
+  assert.equal(t.saved.length, 0);
+  assert.equal(t.replied.length, 0);
+  assert.deepEqual(t.released, ["deck-1"]);
+});
+
+test("runPageTurn forwards recent conversation history to edit and rewrite", async () => {
+  const seenEdit: unknown[] = [];
+  const seenRewrite: unknown[] = [];
+  const history = [
+    { role: "user" as const, content: "标题是不是有点小" },
+    { role: "assistant" as const, content: "当前标题是 40px，需要我帮你改大吗？" },
+  ];
+  const io: PageTurnIo = {
+    draft: async function* () { throw new Error("unexpected draft"); },
+    edit: async (a) => {
+      seenEdit.push(a.history);
+      return { mode: "rewrite", reply: "", usage: null };
+    },
+    rewrite: async function* (a) {
+      seenRewrite.push(a.history);
+      yield DOC;
+      yield end();
+    },
+    resolveImages: async (r) => ({ html: r.html, generated: 0, uploaded: 0, leftover: 0, over: 0, failed: 0, used: [] }),
+    save: async () => ({ versionId: "v-new", version: 2 }),
+    reply: async () => {},
+    acquire: async () => true,
+    release: async () => {},
+    log: async () => {},
+    cards: async () => [],
+    current: async () => ({ versionId: "v-base", html: DOC }),
+    whyNotStart: async () => null,
+    charge: async () => null,
+    holder: async () => "王小明",
+    clock: fakeClock(),
+  };
+  const outcome = await runPageTurn({
+    deck, userId: "u-1", message: "好", turnId: "m-2",
+    replyContext: { earlier: ["标题是不是有点小"], uiLang: "zh" },
+    history,
+    author: { kind: "company", name: "Acme" },
+    attachments: [], read: { files: 0, read: 0 },
+    signal: new AbortController().signal, onEvent: () => {},
+  }, io);
+  assert.equal(outcome.status, "saved");
+  assert.deepEqual(seenEdit, [history]);
+  assert.deepEqual(seenRewrite, [history]);
 });

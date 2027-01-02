@@ -5,12 +5,15 @@ import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { receiptsIn } from "@/lib/charging";
 import { receiptText } from "@/lib/receipt";
 import { addDeck } from "@/lib/account-limits";
+import { nameByPerson } from "@/lib/project-name";
+import { recordEdit } from "@/lib/project-activity";
 import { db, withTransaction } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
 import { wordingNotices } from "@/lib/ai/style-rules";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { createPageVersion, currentPageVersion, replaceDraft } from "@/lib/publish";
+import { closedReason } from "@/lib/gate";
 import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
 import { UserError } from "@/lib/errors";
 import { translate } from "@/lib/i18n/core";
@@ -63,13 +66,13 @@ const STILL_WRITING = "Allpage is still writing this page. Wait until read_page 
 
 const liveLink = async (deckId: string) => {
   const [pub] = await db.select().from(publications).where(and(eq(publications.deckId, deckId), isNull(publications.revokedAt))).limit(1);
-  return pub ?? null;
+  return pub && !closedReason(pub) ? pub : null;
 };
 
 export async function listPages(m: Membership) {
-  const rows = await db.select({ id: decks.id, kind: decks.kind, title: decks.title, updatedAt: decks.updatedAt, slug: publications.slug, revokedAt: publications.revokedAt })
+  const rows = await db.select({ id: decks.id, kind: decks.kind, title: decks.title, updatedAt: decks.updatedAt, slug: publications.slug, revokedAt: publications.revokedAt, expiresAt: publications.expiresAt })
     .from(decks).leftJoin(publications, eq(publications.deckId, decks.id)).where(mine(m)).orderBy(desc(decks.updatedAt)).limit(100);
-  return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, updated_at: r.updatedAt.toISOString(), public_url: r.slug && !r.revokedAt ? shareUrl(r.slug) : null }));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, updated_at: r.updatedAt.toISOString(), public_url: r.slug && !closedReason(r) ? shareUrl(r.slug) : null }));
 }
 
 /** Whether the page's last AI turn is being written, was saved, failed and why, or was interrupted and is to be resumed. */
@@ -167,8 +170,8 @@ function refuseSlidesOnly(input: Partial<Record<(typeof SLIDES_ONLY)[number], un
 
 export type CreateInput = { kind?: DeckKind; title: string; html?: string; theme?: string; lang?: string } & Content;
 
-/** `note` says in the page's history where a Free page came from. */
-export async function createPage(m: Membership, input: CreateInput, note = VERSION_NOTE) {
+/** `note` says in the page's history where a Free page came from. `auto`: nobody chose its title. */
+export async function createPage(m: Membership, input: CreateInput, { note = VERSION_NOTE, auto = false } = {}) {
   const title = pageTitle(input.title);
   if (input.kind === "page") {
     refuseSlidesOnly(input);
@@ -178,7 +181,7 @@ export async function createPage(m: Membership, input: CreateInput, note = VERSI
     const deck = await withTransaction((tx) => addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId: null, period: null, title,
       lang, theme: parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
-    })).catch(refusal);
+    }, { auto })).catch(refusal);
     try {
       await createPageVersion(deck, html, m.user.id, note, null, undefined, lang);
     } catch (e) {
@@ -193,7 +196,7 @@ export async function createPage(m: Membership, input: CreateInput, note = VERSI
   if (!slides.length) throw new ConnectorError('Slides need at least one slide in "slides".');
   const data = mergeData({ values: {}, charts: {} }, input.values, input.charts);
   const markdown = assembleMarkdown("", slides, null);
-  return withTransaction(async (tx) => {
+  const created = await withTransaction(async (tx) => {
     const deck = await addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: null, period: null, title,
       lang: langCode(input.lang) ?? firstLang(slidesText(markdown), title), theme: theme(input.theme, m.org.settings.defaultTheme ?? ""), markdown: "",
@@ -201,6 +204,8 @@ export async function createPage(m: Membership, input: CreateInput, note = VERSI
     const revision = await save(tx, m, deck, markdown, data);
     return { id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck), ...noticesOf(slidesText(markdown)) };
   });
+  await recordEdit(m.user.id, created.id);
+  return created;
 }
 
 export type UpdateInput = { id: string; revision: string; title?: string; html?: string; theme?: string; slide?: { number: number; markdown: string } } & Content;
@@ -232,10 +237,14 @@ async function updateFreePage(m: Membership, deck: Deck, input: UpdateInput) {
     if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError(STALE);
     // the version first: a rename must not be kept when the save it came with fails
     if (html !== undefined) await createPageVersion(fresh, html, m.user.id, VERSION_NOTE, fresh.currentVersionId).catch((e) => { throw e instanceof UserError ? new ConnectorError(`Nothing was saved: ${sentence("en", e.said)}`) : e; });
-    if (title !== undefined) await db.update(decks).set({ title, updatedAt: new Date() }).where(eq(decks.id, deck.id));
+    if (title !== undefined) await withTransaction(async (tx) => {
+      await nameByPerson(tx, deck.id, title);
+      await tx.update(decks).set({ updatedAt: new Date() }).where(eq(decks.id, deck.id));
+    });
   } finally {
     await releaseLock(deck.id, m.user.id);
   }
+  if (title !== undefined) await recordEdit(m.user.id, deck.id);
   const [saved] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   return changedNote(deck, revisionOf(saved), html && pageText(html));
 }
@@ -257,9 +266,11 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
     const data = mergeData(await loadDeckData(deck.id, tx), input.values, input.charts);
     const title = input.title === undefined ? fresh.title : pageTitle(input.title);
     const next = { title, theme: theme(input.theme, fresh.theme), lang: contentLang(slidesText(markdown), fresh.lang) };
-    await tx.update(decks).set({ title, theme: next.theme }).where(eq(decks.id, deck.id));
+    await tx.update(decks).set({ theme: next.theme }).where(eq(decks.id, deck.id));
+    if (input.title !== undefined) await nameByPerson(tx, deck.id, title);
     return { revision: await save(tx, m, fresh, markdown, data, next), markdown };
   });
+  await recordEdit(m.user.id, deck.id);
   return changedNote(deck, revision, slidesText(markdown));
 }
 
@@ -278,14 +289,16 @@ export async function publishPage(m: Membership, id: string) {
   const [now] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   // publishing touches the page, so the revision Claude holds is renewed here rather than by another read
   const said = (key: string, langs: string[]) => (langs.length ? [translate("en", key, { langs: langs.map(langLabel).join(", ") })] : []);
+  const expired = closedReason(pub) === "expired";
+  const notes = [
+    ...(expired ? ["This link has expired. Readers cannot open it until its expiry date is cleared or moved in the studio."] : []),
+    ...said("{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。", kept),
+    ...said("{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。", off),
+  ];
   return {
     id: deck.id, public_url: shareUrl(pub.slug), version: pub.version, revision: revisionOf(now),
-    ...(kept.length || off.length ? {
-      languages: { still_old_page: kept, not_live: off },
-      note: [
-        ...said("{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。", kept),
-        ...said("{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。", off),
-      ].join(" "),
-    } : {}),
+    ...(expired ? { expired: true } : {}),
+    ...(kept.length || off.length ? { languages: { still_old_page: kept, not_live: off } } : {}),
+    ...(notes.length ? { note: notes.join(" ") } : {}),
   };
 }
