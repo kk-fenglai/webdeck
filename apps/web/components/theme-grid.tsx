@@ -1,8 +1,8 @@
 "use client";
 import { needsDarkText, themesByFormality } from "@webdeck/deck";
-import { useT } from "@/components/i18n";
+import { useLang, useT } from "@/components/i18n";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
-import { THEME_PICTURES } from "@/lib/ui/theme-pictures";
+import { THEME_PICTURES, themePictureSrc } from "@/lib/ui/theme-pictures";
 import { THEME_TAGLINES } from "@/lib/ui/theme-taglines";
 
 const UPSTREAM = "https://github.com/zarazhangrui/beautiful-html-templates";
@@ -14,6 +14,7 @@ export function ThemeGrid({ value, onPick, disabled, brand }: {
   disabled?: boolean;
   brand?: { primary?: string; secondary?: string };
 }) {
+  const { lang } = useLang();
   const t = useT();
   return (
     <div className="p-4">
@@ -29,7 +30,7 @@ export function ThemeGrid({ value, onPick, disabled, brand }: {
                 <span className={`relative block aspect-video w-full overflow-hidden rounded-lg border ${on ? "border-text outline outline-2 outline-text" : "border-line group-enabled:group-hover:border-text"}`}>
                   {THEME_PICTURES.has(x.slug) ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={`/themes/${x.slug}.jpg`} alt="" loading="lazy" className="size-full object-cover" />
+                    <img src={themePictureSrc(x.slug, lang)} alt="" loading="lazy" className="size-full object-cover" />
                   ) : (
                     <span className="flex size-full flex-col items-start justify-end gap-2 p-3" style={{ background: bg }}>
                       <span className="h-0.5 w-10" style={{ background: accent }} />

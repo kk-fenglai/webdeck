@@ -46,12 +46,40 @@ export function gatePalette(brand?: string) {
   return { bg: hex(bg), ink: hex(ink), muted: hex(fade(ink, bg, 0.32, 4.5)), line: hex(fade(ink, bg, 0.5, 3)) };
 }
 
-/** Chinese as the main line, English beneath it (or beside it, inline) in a smaller, quieter face. */
-const bi = (zh: string, en: string) => `${zh}<span class="en" lang="en">${en}</span>`;
+export type GateLang = "zh" | "en" | "both";
 
-function shell(title: string, company: string | null, body: string, brand?: string) {
+/** Picks the gate page language from the browser's Accept-Language header; falls back to both when absent or unrecognized. */
+export function gateLang(acceptLanguage?: string | null): GateLang {
+  if (!acceptLanguage) return "both";
+  const prefs = acceptLanguage
+    .split(",")
+    .map((part, idx) => {
+      const [rawTag, ...params] = part.trim().split(";");
+      const tag = rawTag.trim().toLowerCase();
+      let q = 1;
+      for (const p of params) {
+        const m = /^q\s*=\s*([0-9.]+)$/i.exec(p.trim());
+        if (m) q = Number(m[1]);
+      }
+      return { tag, q: Number.isFinite(q) ? q : 0, idx };
+    })
+    .filter((p) => p.tag && p.q > 0)
+    .sort((a, b) => b.q - a.q || a.idx - b.idx);
+  for (const { tag } of prefs) {
+    const base = tag.split("-")[0];
+    if (base === "zh") return "zh";
+    if (base === "en") return "en";
+  }
+  return "both";
+}
+
+/** One language when the browser stated zh or en; otherwise Chinese with English beneath it. */
+const bi = (zh: string, en: string, lang: GateLang = "both") =>
+  lang === "en" ? en : lang === "zh" ? zh : `${zh}<span class="en" lang="en">${en}</span>`;
+
+function shell(title: string, company: string | null, body: string, brand?: string, lang: GateLang = "both") {
   const c = gatePalette(brand);
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="${c.bg}"><title>${esc(title)}</title>
+  return `<!DOCTYPE html><html lang="${lang === "en" ? "en" : "zh-CN"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="${c.bg}"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--bg:${c.bg};--ink:${c.ink};--muted:${c.muted};--line:${c.line}}
@@ -95,33 +123,35 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 }
 
 /** Leaves the title out: it may name the customer, and whoever has the link sees this page. */
-export function passwordGate(opts: { company: string | null; brand?: string; error?: boolean; wait?: number | null; kind?: DeckKind }) {
+export function passwordGate(opts: { company: string | null; brand?: string; error?: boolean; wait?: number | null; kind?: DeckKind; acceptLanguage?: string | null }) {
   const [en, zh] = NOUN[opts.kind ?? "slides"];
-  const says = opts.wait ? bi(tooManyTries("zh", opts.wait, "ask"), tooManyTries("en", opts.wait, "ask")) : opts.error ? bi("密码不正确", "Wrong password") : null;
+  const lang = gateLang(opts.acceptLanguage);
+  const says = opts.wait ? bi(tooManyTries("zh", opts.wait, "ask"), tooManyTries("en", opts.wait, "ask"), lang) : opts.error ? bi("密码不正确", "Wrong password", lang) : null;
   const err = says ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
-  const heading = `受密码保护的${zh}`;
-  return shell(heading, opts.company, `
-<h1>${bi(heading, `Password-protected ${en}`)}</h1>
-<p class="lead">${bi("请输入发送者给你的密码。", "Enter the password the sender gave you.")}</p>
+  const headingZh = `受密码保护的${zh}`, headingEn = `Password-protected ${en}`;
+  return shell(lang === "en" ? headingEn : headingZh, opts.company, `
+<h1>${bi(headingZh, headingEn, lang)}</h1>
+<p class="lead">${bi("请输入发送者给你的密码。", "Enter the password the sender gave you.", lang)}</p>
 <form method="post"><input type="hidden" name="kind" value="password">
-<label for="gate-pw">${bi("密码", "Password")}</label><input id="gate-pw" type="password" name="password" autocomplete="current-password" autofocus required${err}>
+<label for="gate-pw">${bi("密码", "Password", lang)}</label><input id="gate-pw" type="password" name="password" autocomplete="current-password" autofocus required${err}>
 ${says ? `<p class="err${opts.wait ? " long" : ""}" id="gate-err" role="alert">${says}</p>` : ""}
-<button type="submit">${bi("打开", "Open")}</button></form>`, opts.brand);
+<button type="submit">${bi("打开", "Open", lang)}</button></form>`, opts.brand, lang);
 }
 
-export function emailGate(opts: { title: string; company: string | null; brand?: string; error?: boolean; kind?: DeckKind }) {
+export function emailGate(opts: { title: string; company: string | null; brand?: string; error?: boolean; kind?: DeckKind; acceptLanguage?: string | null }) {
   const [en, zh] = NOUN[opts.kind ?? "slides"];
+  const lang = gateLang(opts.acceptLanguage);
   const err = opts.error ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
   return shell(opts.title, opts.company, `
 <h1>${esc(opts.title)}</h1>
-<p class="lead">${bi(`留下工作邮箱即可查看此${zh}。`, `Leave your work email to view this ${en}.`)}</p>
+<p class="lead">${bi(`留下工作邮箱即可查看此${zh}。`, `Leave your work email to view this ${en}.`, lang)}</p>
 <form method="post"><input type="hidden" name="kind" value="email">
-<label for="gate-em">${bi("工作邮箱", "Work email")}</label><input id="gate-em" type="email" name="email" placeholder="you@company.com" autocomplete="email" autofocus required${err}>
-${opts.error ? `<p class="err" id="gate-err" role="alert">${bi("请输入有效邮箱", "Please enter a valid email")}</p>` : ""}
-<button type="submit">${bi("继续", "Continue")}</button></form>
+<label for="gate-em">${bi("工作邮箱", "Work email", lang)}</label><input id="gate-em" type="email" name="email" placeholder="you@company.com" autocomplete="email" autofocus required${err}>
+${opts.error ? `<p class="err" id="gate-err" role="alert">${bi("请输入有效邮箱", "Please enter a valid email", lang)}</p>` : ""}
+<button type="submit">${bi("继续", "Continue", lang)}</button></form>
 <p class="note">${opts.company
-    ? bi(`邮箱仅提供给 ${esc(opts.company)}，用于与您联系。`, `Your email is shared only with ${esc(opts.company)} so they can follow up.`)
-    : bi("邮箱只给发这份内容的人和他的团队，用于与您联系。", "Your email is shared only with the person who sent this page and their team, so they can follow up.")}</p>`, opts.brand);
+    ? bi(`邮箱仅提供给 ${esc(opts.company)}，用于与您联系。`, `Your email is shared only with ${esc(opts.company)} so they can follow up.`, lang)
+    : bi("邮箱只给发这份内容的人和他的团队，用于与您联系。", "Your email is shared only with the person who sent this page and their team, so they can follow up.", lang)}</p>`, opts.brand, lang);
 }
 
 /** Why a publication's link no longer serves anything, or null while it is live. */
@@ -131,12 +161,13 @@ export function closedReason(pub: { revokedAt: Date | null; expiresAt: Date | nu
   return null;
 }
 
-export function unavailable(opts: { company: string | null; brand?: string; reason: "expired" | "revoked" | "missing"; kind?: DeckKind }) {
+export function unavailable(opts: { company: string | null; brand?: string; reason: "expired" | "revoked" | "missing"; kind?: DeckKind; acceptLanguage?: string | null }) {
   const [en, zh, thisZh] = NOUN[opts.kind ?? "slides"];
+  const lang = gateLang(opts.acceptLanguage);
   const [msgZh, msgEn] = { expired: ["此链接已过期", "This link has expired"], revoked: [`此${zh}已被发布者撤回`, `This ${en} is no longer available`], missing: [`找不到${thisZh}`, `We couldn't find this ${en}`] }[opts.reason];
-  return shell(msgZh, opts.company, `
-<h1>${bi(msgZh, msgEn)}</h1>
-<p class="lead">${bi("请向发送者索取新链接。", "Please ask the sender for a new link.")}</p>`, opts.brand);
+  return shell(lang === "en" ? msgEn : msgZh, opts.company, `
+<h1>${bi(msgZh, msgEn, lang)}</h1>
+<p class="lead">${bi("请向发送者索取新链接。", "Please ask the sender for a new link.", lang)}</p>`, opts.brand, lang);
 }
 
 /** Whether the email gate takes this. Nobody checks that the address is the reader's own. */

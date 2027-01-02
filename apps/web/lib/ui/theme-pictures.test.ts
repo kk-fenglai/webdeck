@@ -3,12 +3,18 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { buildDeck, themesByFormality } from "@webdeck/deck";
+import { I18nProvider } from "../../components/i18n";
 import { ThemeGrid } from "../../components/theme-grid";
+import type { Lang } from "../i18n/core";
 
 const PUBLIC = new URL("../../public/", import.meta.url);
-const options = (brand?: { primary: string; secondary: string }) =>
-  renderToStaticMarkup(createElement(ThemeGrid, { value: "light", onPick() {}, brand })).split("<li").slice(1);
+const options = (brand?: { primary: string; secondary: string }, lang: Lang = "en") =>
+  renderToStaticMarkup(
+    createElement(AppRouterContext.Provider, { value: {} as never },
+      createElement(I18nProvider, { lang, timeZone: "UTC", children: createElement(ThemeGrid, { value: "light", onPick() {}, brand }) })),
+  ).split("<li").slice(1);
 const luminance = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -51,6 +57,22 @@ test("the colours recorded for a theme are the ones in its CSS", () => {
 });
 
 test("a picture that is made is shown", () => {
-  const shown = options().flatMap((o) => o.match(/\/themes\/([\w-]+\.jpg)/)?.[1] ?? []).sort();
-  assert.deepEqual(shown, readdirSync(new URL("themes/", PUBLIC)).filter((f) => f.endsWith(".jpg")).sort());
+  const shownZh = options(undefined, "zh").flatMap((o) => o.match(/\/themes\/([\w-]+\.jpg)/)?.[1] ?? []).sort();
+  assert.deepEqual(shownZh, readdirSync(new URL("themes/", PUBLIC)).filter((f) => f.endsWith(".jpg")).sort());
+  const shownEn = options(undefined, "en").flatMap((o) => o.match(/\/themes\/en\/([\w-]+\.jpg)/)?.[1] ?? []).sort();
+  assert.ok(shownEn.length > 0, "English UI uses English theme thumbnails under /themes/en/");
+  assert.deepEqual(shownEn, readdirSync(new URL("themes/en/", PUBLIC)).filter((f) => f.endsWith(".jpg")).sort());
+});
+
+test("English UI never shows Chinese theme thumbnails", () => {
+  const enOptions = options(undefined, "en");
+  for (const tile of enOptions) {
+    const src = tile.match(/<img[^>]* src="([^"]+)"/)?.[1];
+    if (src) assert.match(src, /^\/themes\/en\/[\w-]+\.jpg$/, `expected English thumbnail, got ${src}`);
+  }
+  const zhOptions = options(undefined, "zh");
+  for (const tile of zhOptions) {
+    const src = tile.match(/<img[^>]* src="([^"]+)"/)?.[1];
+    if (src) assert.match(src, /^\/themes\/[\w-]+\.jpg$/, `expected Chinese thumbnail, got ${src}`);
+  }
 });

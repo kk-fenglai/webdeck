@@ -52,3 +52,39 @@ test("readerGate asks for the password, then the email, by the cookies the gate 
   assert.deepEqual(await readerGate("abc", pub, jar({ wd_g_abc: passed, wd_e_abc: "a@b.c" })), { blocked: null, email: "a@b.c" });
   assert.deepEqual(await readerGate("abc", { passwordHash: null, requireEmail: false }, jar({})), { blocked: null, email: null });
 });
+
+test("gate pages follow Accept-Language and show both languages when missing or unrecognized", () => {
+  const enPages = [
+    passwordGate({ ...o, acceptLanguage: "en-US,en;q=0.9" }),
+    passwordGate({ ...o, error: true, acceptLanguage: "en-US" }),
+    passwordGate({ ...o, wait: 60, acceptLanguage: "en-GB,en;q=0.9" }),
+    emailGate({ ...o, error: true, acceptLanguage: "en-US,en;q=0.9" }),
+    emailGate({ ...o, company: null, acceptLanguage: "en" }),
+    unavailable({ company: "Acme", reason: "revoked", kind: "slides", acceptLanguage: "en-US,en;q=0.9" }),
+    unavailable({ company: "Acme", reason: "expired", kind: "page", acceptLanguage: "en-US" }),
+    unavailable({ company: null, reason: "missing", acceptLanguage: "zh-TW;q=0.5, en-US;q=0.9" }),
+  ];
+  for (const html of enPages) {
+    assert.match(html, /<html lang="en">/);
+    assert.doesNotMatch(html, /[\u4e00-\u9fff]/, "English gate page must not contain Chinese text");
+    assert.doesNotMatch(html, /<span class="en"/);
+  }
+  assert.match(enPages[0], /<title>Password-protected deck<\/title>/);
+  assert.match(enPages[5], /<title>This deck is no longer available<\/title>/);
+
+  const zhPages = [
+    passwordGate({ ...o, error: true, acceptLanguage: "zh-CN,zh;q=0.9,en;q=0.8" }),
+    emailGate({ ...o, error: true, acceptLanguage: "zh-CN" }),
+    unavailable({ company: "Acme", reason: "revoked", kind: "slides", acceptLanguage: "zh-Hans,en;q=0.5" }),
+  ];
+  for (const html of zhPages) {
+    assert.match(html, /<html lang="zh-CN">/);
+    assert.doesNotMatch(html, /<span class="en"/, "Chinese-only gate page must not render secondary English span");
+  }
+  assert.match(zhPages[2], /<h1>此幻灯片已被发布者撤回<\/h1>/);
+
+  for (const header of [null, undefined, "", "fr-FR,fr;q=0.9", "ja,de;q=0.8", "en;q=0"]) {
+    const html = unavailable({ company: "Acme", reason: "revoked", kind: "slides", acceptLanguage: header });
+    assert.match(html, /<h1>此幻灯片已被发布者撤回<span class="en" lang="en">This deck is no longer available<\/span><\/h1>/);
+  }
+});

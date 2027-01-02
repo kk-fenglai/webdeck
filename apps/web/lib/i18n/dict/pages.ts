@@ -37,9 +37,9 @@ export const PAGES: Record<string, string> = {
   正在构思页面: "Planning the page",
   读你的要求和材料: "Reading your request and files",
   正在写页面: "Writing the page",
-  "已写 {n} 字": "{n} characters so far",
+  "已写 {n} 字": "{n} {n|character|characters} so far",
   正在画图: "Drawing images",
-  "已画好 {n} 张，共 {m} 张": "{n} of {m} images drawn",
+  "已画好 {n} 张，共 {m} 张": "{n} of {m} {m|image|images} drawn",
   "删除后无法恢复，对外链接也会失效。确定删除这个页面？": "This can't be undone, and the public link stops working. Delete this page?",
   // publish and analytics
   打开链接时需要输入: "Required to open the link",
