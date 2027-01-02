@@ -23,11 +23,11 @@ delete process.env.AUTH_URL;
 
 const MARK = "<script>document.title='MARK'</script>";
 let cookie: string, slug: string, deckId: string;
-let link: typeof import("../app/p/[slug]/route"), preview: typeof import("../app/api/decks/[id]/preview/route"), cover: typeof import("../app/api/projects/[id]/cover/route"), files: typeof import("../app/api/files/[id]/route");
+let link: typeof import("../app/p/[slug]/route"), pageDoc: typeof import("../app/api/pages/doc/[token]/route"), preview: typeof import("../app/api/decks/[id]/preview/route"), cover: typeof import("../app/api/projects/[id]/cover/route"), files: typeof import("../app/api/files/[id]/route");
 
 before(async () => {
   await migrated();
-  [link, preview, cover, files] = await Promise.all([import("../app/p/[slug]/route"), import("../app/api/decks/[id]/preview/route"), import("../app/api/projects/[id]/cover/route"), import("../app/api/files/[id]/route")]);
+  [link, pageDoc, preview, cover, files] = await Promise.all([import("../app/p/[slug]/route"), import("../app/api/pages/doc/[token]/route"), import("../app/api/decks/[id]/preview/route"), import("../app/api/projects/[id]/cover/route"), import("../app/api/files/[id]/route")]);
   await db.insert(users).values({ id: "admin", email: "admin@example.com" });
   const [org] = await db.insert(orgs).values({ id: "org", name: "Org", slug: "org" }).returning();
   await db.insert(members).values({ orgId: "org", userId: "admin", role: "admin" });
@@ -134,16 +134,20 @@ test("a free page's link names its project to the browser's storage, the same af
     await createPageVersion(deck, `<!DOCTYPE html><html lang="en"><head><title>Quiz</title></head><body><p>Quiz</p><script>${script}</script></body></html>`, "admin", "", deck.currentVersionId);
     const [saved] = await db.select().from(decks).where(eq(decks.id, id));
     const pub = await publishDeck(saved, org, "admin");
-    return (await get(link, `/p/${pub.slug}`, { slug: pub.slug })).text();
+    const wrapper = await (await get(link, `/p/${pub.slug}`, { slug: pub.slug })).text();
+    const token = wrapper.match(/\/api\/pages\/doc\/([^"'?&\s]+)/)?.[1];
+    assert.ok(token, "wrapper iframe src points to /api/pages/doc/<token>");
+    const docHtml = await (await get(pageDoc, `/api/pages/doc/${token}`, { token })).text();
+    return { wrapper, docHtml };
   };
   const [quiz, other] = [await page(), await page()], keeping = 'parent.postMessage({type:"wd:store:get",id:1},"*")';
   const first = await publish(quiz.id, keeping), second = await publish(quiz.id, `${keeping};2`), plain = await publish(other.id, "1");
-  for (const html of [first, second]) {
-    assert.ok(html.includes(`"wd:page:${quiz.id}"`));
-    assert.match(html, /is not sent to us/);
+  for (const { wrapper, docHtml } of [first, second]) {
+    assert.ok(wrapper.includes(`"wd:page:${quiz.id}"`));
+    assert.match(docHtml, /is not sent to us/);
   }
-  assert.ok(plain.includes(`"wd:page:${other.id}"`) && !plain.includes(quiz.id));
-  assert.doesNotMatch(plain, /is not sent to us/);
+  assert.ok(plain.wrapper.includes(`"wd:page:${other.id}"`) && !plain.wrapper.includes(quiz.id));
+  assert.doesNotMatch(plain.docHtml, /is not sent to us/);
 
   // Studio preview wraps the free page with auto-recovery (ttl + ping/ready) and still blocks unauthenticated requests
   const previewRes = await get(preview, `/api/decks/${quiz.id}/preview`, { id: quiz.id });

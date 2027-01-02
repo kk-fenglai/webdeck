@@ -12,7 +12,11 @@ export type DrawerHistoryWindow = {
  * Pushes a history entry while a mobile drawer is open so browser Back closes the drawer instead of leaving the studio.
  * Closing manually pops that entry without re-invoking `onBackClose`; `dispose()` detaches cleanly without navigating.
  */
-export function createDrawerBack(win: DrawerHistoryWindow, onBackClose: () => void) {
+export function createDrawerBack(win: DrawerHistoryWindow | null | undefined, onBackClose: () => void) {
+  if (!win || typeof win.addEventListener !== "function" || typeof win.removeEventListener !== "function"
+    || !win.history || typeof win.history.pushState !== "function" || typeof win.history.back !== "function") {
+    return { onOpen() {}, onClose() {}, dispose() {} };
+  }
   let active = false;
   let ignoring = false;
   const onPop = () => {

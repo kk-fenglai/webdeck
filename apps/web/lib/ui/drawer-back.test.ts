@@ -60,3 +60,9 @@ test("unmounting while open detaches listener without calling history.back()", (
   h.win.history.back();
   assert.equal(closed, 0);
 });
+
+test("gracefully no-ops when window.history.pushState is unavailable", () => {
+  const minimal = { history: {}, addEventListener() {}, removeEventListener() {} } as never;
+  const ctrl = createDrawerBack(minimal, () => {});
+  assert.doesNotThrow(() => { ctrl.onOpen(); ctrl.onClose(); ctrl.dispose(); });
+});
