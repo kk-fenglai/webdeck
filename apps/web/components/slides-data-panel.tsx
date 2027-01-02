@@ -1,7 +1,8 @@
 "use client";
 import { formatValue, type DeckData, type DeckValue } from "@webdeck/deck";
-import { useFmt, useT } from "@/components/i18n";
+import { useFmt, useLang, useT } from "@/components/i18n";
 import type { T } from "@/lib/i18n/core";
+import { sentence, type Message } from "@/lib/i18n/errors";
 import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
 import { sourcePlace } from "@/lib/knowledge/source-place";
 import { editText, originalText, slideValueKeys } from "@/lib/slides/studio";
@@ -66,6 +67,7 @@ function Row({ k, via, data, files, people, canEdit, typed, onTyped, onSave }: {
   typed: TypedNumber | null; onTyped: (text: string | null) => void; onSave: (decided?: boolean) => void;
 }) {
   const t = useT();
+  const { lang } = useLang();
   const { fmtDate } = useFmt();
   const v = data.values[k];
   const draft = typed?.text ?? null, state = typed?.state ?? "idle";
@@ -101,7 +103,7 @@ function Row({ k, via, data, files, people, canEdit, typed, onTyped, onSave }: {
           <span className="flex h-9 w-full items-center rounded-full bg-surface px-3 text-sm tabular-nums" title={derived ? t("算出来的数字只读") : t("只读")}>{formatValue(v) || "—"}</span>
         )}
       </div>
-      {state === "error" && <div className="mt-1 font-semibold">{t("没有保存，请重试")}</div>}
+      {typed?.error && <div role="alert" className="mt-1 font-semibold">{sentence(lang, typed.error)}</div>}
       {state === "changed" && (
         <div role="alert" className="mt-1">
           <span className="font-semibold">{t("这个数字刚在别处改成了 {v}，你填的还没有保存。", { v: formatValue(v) })}</span>

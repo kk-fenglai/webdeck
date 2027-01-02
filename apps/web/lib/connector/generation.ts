@@ -12,7 +12,7 @@ import { authorOf } from "@/lib/author";
 import { whyNotStart } from "@/lib/charging";
 import { aiConfigured, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
-import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
+import { CommitUnknown, describeFailure, describeReadError, logFailure, pointsNowhere, UserError, writeRefused } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { inTurn, NotBegun, type Begin, type Line } from "@/lib/extract/turn";
 import { fetchUrl } from "@/lib/extract/url";
@@ -71,7 +71,13 @@ async function keepFile(m: Caller, f: Bytes & { sourceUrl?: string; key?: string
     orgId: m.org.id, name: f.name, kind: read.kind, mime: f.mime, size: f.data.byteLength, storageKey: key, sourceUrl: f.sourceUrl ?? null,
     pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id, // kind-audit:ok
   };
-  const row = m.batch ? await saveInBatch(m.batch.id, file) : (await db.insert(knowledgeFiles).values(file).returning())[0];
+  let row: typeof knowledgeFiles.$inferSelect | null | undefined;
+  try {
+    row = m.batch ? await saveInBatch(m.batch.id, file) : (await db.insert(knowledgeFiles).values(file).returning())[0];
+  } catch (e) {
+    if (!writeRefused(e)) throw new CommitUnknown(e);
+    throw e;
+  }
   if (!row) throw batchFull();
   return row;
 }

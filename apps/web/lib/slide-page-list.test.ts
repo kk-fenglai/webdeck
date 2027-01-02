@@ -190,7 +190,7 @@ at("when AI adds a slide while viewing another page, the studio saves the new sl
   });
   await s.tab.type("在付款方式前面加一页，讲安装的四步");
   await s.tab.send();
-  await s.tab.does(() => new Promise((r) => setTimeout(r, 200)));
+  for (const end = Date.now() + 3000; s.tab.preview().source !== withInstall && Date.now() < end;) await s.tab.does(() => new Promise((r) => setTimeout(r, 25)));
   assert.equal(await s.saved(), withInstall);
   assert.equal(s.tab.preview().current, 2, "canvas jumps to the newly inserted slide at index 2");
 });
@@ -429,7 +429,7 @@ at("when AI edits the current slide while a colleague inserts a slide at the fro
   });
   await s.tab.type("把这页改一下");
   await s.tab.send();
-  await s.tab.does(() => new Promise((r) => setTimeout(r, 200)));
+  for (const end = Date.now() + 3000; s.tab.preview().source !== deck(X, A, B2, C) && Date.now() < end;) await s.tab.does(() => new Promise((r) => setTimeout(r, 25)));
   assert.equal(await s.saved(), deck(X, A, B2, C));
   assert.equal(s.tab.preview().current, 2, "canvas follows edited slide B2 to index 2 instead of jumping to colleague slide X at index 0");
 });
@@ -462,7 +462,7 @@ at("when a colleague reorders slides or AI deletes an earlier slide, selection f
   });
   await s.tab.type("删掉付款方式");
   await s.tab.send();
-  await s.tab.does(() => new Promise((r) => setTimeout(r, 200)));
+  for (const end = Date.now() + 3000; s.tab.preview().source !== deck(A, B) && Date.now() < end;) await s.tab.does(() => new Promise((r) => setTimeout(r, 25)));
   assert.equal(s.tab.preview().current, 1, "selection follows B to index 1 after AI deletes earlier slide");
 });
 

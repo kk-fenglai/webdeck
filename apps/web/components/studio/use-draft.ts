@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { keepReportText, saveReportText, type SavedDraft } from "@/app/(admin)/slides/actions";
-import { msg, type Message } from "@/lib/i18n/errors";
+import { keepReportText, saveReportText, type SavedDraft, type TextSaved } from "@/app/(admin)/slides/actions";
+import { isUnsure, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 import { carryOwn } from "@/lib/slides/carry";
 import { editOver, madeFrom, mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
 import type { Typed } from "@/lib/slides/text-box";
@@ -114,6 +115,7 @@ export function useDraft(o: {
       return true;
     }
     ask({ ...r.conflict, theirs: draft });
+    setError(null);
     setState("conflict");
     remember();
     return false;
@@ -151,11 +153,11 @@ export function useDraft(o: {
         const next = unsaved.current;
         sent.current = [...sent.current.filter((s) => s !== next), next].slice(-3);
         remember();
-        const r = await saveReportText(deckId, next, server.current.mark).catch(() => null);
-        if (r?.ok) {
+        const r = await saveReportText(deckId, next, server.current.mark).catch((e): TextSaved => ({ ok: false, error: noAnswer(e, "form.unanswered") }));
+        if (r.ok) {
           accepted(r.value);
           if (!all) return;
-        } else if (r?.latest) {
+        } else if (r.latest) {
           if (!takeIn(r.latest)) return;
         } else {
           refused(r);
@@ -203,13 +205,13 @@ export function useDraft(o: {
       if (!("merged" in r)) return false;
       let draft = theirs;
       if (side === "theirs") {
-        const done = await keepReportText(deckId, mine).catch(() => null);
-        if (!done?.ok) { refused({ error: done?.error ?? msg("project.info") }); return false; }
+        const done = await keepReportText(deckId, mine).catch((e) => ({ ok: false as const, error: noAnswer(e, "step.unknown") }));
+        if (!done.ok) { refused(done); return false; }
       } else {
-        const done = await saveReportText(deckId, r.merged, theirs.mark, { keepReplaced: true }).catch(() => null);
-        if (!done?.ok) {
-          if (done?.latest) return takeIn(done.latest);
-          refused(done ?? { error: msg("project.info") });
+        const done = await saveReportText(deckId, r.merged, theirs.mark, { keepReplaced: true }).catch((e): TextSaved => ({ ok: false, error: noAnswer(e, "save.unknown") }));
+        if (!done.ok) {
+          if (done.latest) return takeIn(done.latest);
+          refused(done);
           return false;
         }
         draft = done.value;
@@ -252,6 +254,8 @@ export function useDraft(o: {
 
   return {
     markdown: record.text, state, error, conflict, deciding, unkept, ownEdit, move, decide,
+    /** Nobody knows whether the text was saved, so nothing on the screen may say that it was not. */
+    unsure: isUnsure(error),
     /** The person left the text box. */
     leftBox: () => put(now.current.left()),
     /** Why there is nothing to undo or redo; null when there is. */

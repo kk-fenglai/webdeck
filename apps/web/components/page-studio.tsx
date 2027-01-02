@@ -37,6 +37,7 @@ import { publishButton, STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import { deletePage, restorePageVersion } from "@/app/(admin)/pages/actions";
 import { earlierVersions } from "@/app/(admin)/slides/actions";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 /** Where this studio's own turn is, in the order the server reports it. */
 type TurnPhase =
@@ -272,8 +273,8 @@ export function PageStudio(props: PageStudioProps) {
       setVersionId(r.value.versionId);
       setDialog(null);
       router.refresh();
-    } catch {
-      setRestoreError(msg("version.restore"));
+    } catch (e) {
+      setRestoreError(noAnswer(e, "step.unknown"));
     } finally {
       setRestoring(false);
     }

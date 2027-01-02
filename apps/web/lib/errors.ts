@@ -9,11 +9,23 @@ export class UserError extends Error {
   constructor(readonly said: Message, options?: ErrorOptions) { super(said.code, options); }
 }
 
-/** The connection broke while a finished transaction was being committed: the database may or may not have kept it. */
-export class CommitUnknown extends Error {
+/** A finished transaction was being committed and the database never said whether it did: it may or may not have kept it. */
+export class CommitUnknown extends UserError {
   name = "CommitUnknown"; // a production build shortens class names
-  constructor(cause: unknown) { super("the commit was not confirmed", { cause }); }
+  constructor(cause: unknown, said: Message = msg("save.unknown")) { super(said, { cause }); }
 }
+
+/** Whether something was turned down for a reason the person can read, which also says that nothing was saved. */
+export const turnedDown = (e: unknown): e is UserError => e instanceof UserError && !(e instanceof CommitUnknown);
+
+/**
+ * For what one transaction threw. Nothing of it was kept, so the person reads `said`, unless the error has a reason of its
+ * own or nobody knows: then `unsure`.
+ */
+export const notSaved = (said: Message, unsure?: Message) => (e: unknown): never => {
+  if (e instanceof CommitUnknown) throw new CommitUnknown(e.cause, unsure);
+  throw e instanceof UserError ? e : new UserError(describeFailure(e, said, { stage: "save" }), { cause: e });
+};
 
 /** A code or a type name, unless a sentence was put there. */
 export const codeOf = (v: unknown) => (typeof v === "number" || (typeof v === "string" && /^[\w.-]{1,60}$/.test(v)) ? v : undefined);
@@ -54,6 +66,8 @@ export const sqlState = (e: unknown) => fromDatabase(e)?.code as string | undefi
 export const alreadyTaken = (e: unknown, constraint: string) => sqlState(e) === "23505" && fromDatabase(e)?.constraint === constraint;
 /** Whether a write failed because what this foreign key points to is not there. */
 export const pointsNowhere = (e: unknown, constraint: string) => sqlState(e) === "23503" && fromDatabase(e)?.constraint === constraint;
+/** Whether a single database write was certainly refused before committing (never connected, or a SQLSTATE other than 08/57/40003). */
+export const writeRefused = (e: unknown) => neverConnected(e) || (sqlState(e) !== undefined && !/^(08|57|40003)/.test(sqlState(e)!));
 
 /** Where the error was thrown: the frames after its message, which stands at the top of the stack and can have many lines. */
 function frames(e: Fields | undefined): string[] | undefined {
@@ -85,8 +99,8 @@ function errorFields(e: unknown): Fields {
 /** What a log line says failed. A closed list, so no text made at run time fits; a new place to log from adds its own. */
 type Step =
   | "account alert" | "account alert mail" | "AI call failed" | "AI call without a cost" | "AI state" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
-  | "chat turn" | "close pool" | "connections sweep" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "delete stored file" | "failed" | "file not read" | "home page sign-in" | "invite mail" | "invite refused" | "logRun"
-  | "mail is not configured: RESEND_API_KEY is not set" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "password reset" | "password reset mail" | "password tries" | "pdf export"
+  | "chat turn" | "close database connection" | "close pool" | "commit not confirmed" | "connections sweep" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "database connection" | "delete stored file" | "failed" | "file not read" | "home page sign-in" | "invite mail" | "invite refused" | "language" | "logRun"
+  | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "password reset" | "password reset mail" | "password tries" | "pdf export"
   | "release page lock" | "record project edit" | "record project open" | "revalidate after page rename" | "sign-in" | "Stripe notice" | "Stripe payment page" | "Stripe return page" | "visit alert";
 
 /** Where it failed: ids, names from our own code and numbers. */
@@ -155,4 +169,4 @@ export const describeReadError = (e: unknown, at: Staged): Message =>
 
 /** What the person reads when a turn could not be saved. A save is one transaction, so a failed one left everything as it was. */
 export const describeSaveError = (e: unknown, at: At): Message =>
-  e instanceof UserError ? msg("save.refused", { reason: e.said }) : describeFailure(e, msg(e instanceof CommitUnknown ? "save.unknown" : "save.failed"), { stage: "save", ...at });
+  turnedDown(e) ? msg("save.refused", { reason: e.said }) : describeFailure(e, msg("save.failed"), { stage: "save", ...at });

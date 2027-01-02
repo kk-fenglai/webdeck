@@ -19,7 +19,7 @@ import { translate } from "@/lib/i18n/core";
 import { getLang } from "@/lib/i18n/server";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { requireLevel } from "@/lib/slides/permissions";
-import { UserError } from "@/lib/errors";
+import { notSaved, UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { recordEdit } from "@/lib/project-activity";
@@ -84,7 +84,7 @@ export async function startPage(space: string, input: { title?: string; auto?: b
   const made = await attempt(() => withTransaction((tx) => addDeck(tx, {
     orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId, title,
     lang: pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
-  }, { auto: input.auto === true })));
+  }, { auto: input.auto === true })).catch(notSaved(msg("project.create"))));
   if (!made.ok) return { error: made.error };
   await recordEdit(m.user.id, made.value.id);
   revalidatePath("/home");
@@ -106,7 +106,8 @@ export async function importPage(space: string, input: { html: string; fileName?
     return { id };
   } catch (e) {
     // the reason a person reads, where the connector put its own words around one
-    if (e instanceof ConnectorError && e.cause instanceof UserError) return { error: e.cause.said };
+    const reason = e instanceof ConnectorError ? e.cause : e;
+    if (reason instanceof UserError) return { error: reason.said };
     throw e;
   }
 }
@@ -154,7 +155,7 @@ export async function updatePageInfo(deckId: string, edits: Edits): Promise<Form
 export async function deletePage(deckId: string): Promise<ActionResult<null>> {
   const result = await attempt(async () => {
     const { m } = await page(deckId, "manage");
-    await deleteSpaceDeck(m.org.id, deckId);
+    await deleteSpaceDeck(m.org.id, deckId).catch(notSaved(msg("project.delete"), msg("step.unknown")));
     return null;
   });
   if (result.ok) {
@@ -176,7 +177,7 @@ export async function restorePageVersion(deckId: string, versionId: string): Pro
     if (!v) throw new UserError(msg("version.missing"));
     if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
-      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId, undefined, htmlLang(v.html));
+      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId, undefined, htmlLang(v.html)).catch(notSaved(msg("version.restore"), msg("step.unknown")));
       revalidatePath(`/pages/${deckId}`);
       return saved;
     } finally {

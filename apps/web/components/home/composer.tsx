@@ -23,6 +23,7 @@ import { GrowingTextarea } from "@/components/growing-textarea";
 import type { DeckKind } from "@/lib/kinds";
 import type { Money } from "@/lib/receipt";
 import { msg, readMessage, sentence, type AiState, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 const noSubscribe = () => () => {};
 const MAX_FILES = 10;
@@ -117,8 +118,8 @@ export function Composer({ userId, space, ai, money, brand, defaultTheme }: { us
     try {
       const title = provisionalTitle(message);
       r = kind === "page" ? await startPage(space, { title, auto: true, aiWrites: true }) : await startReport(space, { title, auto: true, theme, aiWrites: true });
-    } catch {
-      r = { error: msg("project.create") };
+    } catch (e) {
+      r = { error: noAnswer(e, "save.unknown") };
     }
     if ("error" in r) {
       setError(r.error);

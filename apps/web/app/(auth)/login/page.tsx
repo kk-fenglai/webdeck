@@ -33,10 +33,12 @@ const HEADS: Record<View, [label: string, title: string]> = {
 };
 
 /** Why Google or Microsoft did not let someone in. The other two reasons belong to the account page. */
-const NOT_LET_IN: Record<Exclude<Refused, "taken" | "already">, string> = {
+const NOT_LET_IN: Record<Exclude<Refused, "taken" | "already"> | "unbind-unknown", string> = {
   down: "现在连不上 {who}。请稍后再试，也可以用邮箱登录。",
   cancelled: "你在 {who} 那边取消了，还没有登录。可以再试一次，也可以用邮箱登录。",
   failed: "用 {who} 登录没有完成。请再试一次，也可以用邮箱登录。",
+  unknown: "和数据库的连接断了，用 {who} 登录没有收到结果。请再试一次，也可以用邮箱登录。",
+  "unbind-unknown": "和数据库的连接断了，不能确定有没有解绑 {who}。请重新登录，再到「个人账号」看看它还在不在。",
   "no-email": "{who} 没有把你的邮箱告诉我们，所以不能用它建账号。请点「注册新账号」，用邮箱注册。",
   "other-way": "这个邮箱已经有 Allpage 账号，但这个 {who} 账号还不能打开它。请输入密码，点你以前用的那个按钮，或者点「发送邮件登录链接」。登录后可以到「个人账号」绑定 {who}。",
   ended: "{who} 没有绑定：这台设备的登录已经失效。请重新登录，再到「个人账号」绑定。",
@@ -66,8 +68,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const tokens = reset && !reset.revokesAnyway ? tokenList(await liveTokens(reset.id), t, fmtDate) : [];
   // Auth.js sends a failed email link back here; the forms answer their own errors.
   const linkError = !sp.error ? null : t(view === "forgot" ? "重设链接无效、已过期或已经用过。请重新发送。" : "登录链接无效或已过期，请重新发送。");
-  // the password was changed, and this device could not be signed in again
-  const changed = sp.pw === "changed" ? t("密码已经改好，但这台设备没能重新登录。请用新密码登录。") : null;
+  // what became of a password that was set, when this device could not be signed in with it (signInAnew)
+  const changed = sp.pw === "changed" ? t("密码已经改好，但这台设备没能重新登录。请用新密码登录。")
+    : sp.pw === "unknown" ? t("和数据库的连接断了，不能确定新密码有没有保存。请用新密码登录试一下；提示密码不正确，就是没有保存，请再设一次。") : null;
   const by = ALL.find((p) => p === sp.by), why = Object.entries(NOT_LET_IN).find(([k]) => k === sp.oauth)?.[1];
   const own = Object.entries(OWN).find(([k]) => k === sp.own)?.[1], says = why && by ? why : own && (by || !own.includes("{who}")) ? own : null;
   const told = says ? t(says, { who: by ? PROVIDERS[by].name : "" }) : null;

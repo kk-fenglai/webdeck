@@ -2,7 +2,8 @@
 // numbers typed in the data panel, and stops when one is not saved. The real studio, actions and database; only the
 // browser is a stand-in.
 import { actAs } from "./test-session";
-import { migrated } from "./db/test-db";
+import { migrated, relay } from "./db/test-db";
+import { BEGIN, COMMIT } from "./db/relay";
 import { openTab, type Project, type Tab } from "./test-studio";
 import test, { afterEach, before } from "node:test";
 import assert from "node:assert/strict";
@@ -24,32 +25,28 @@ before(async () => {
   await db.insert(members).values({ orgId: "org", userId: "u1", role: "admin" });
 });
 
-const transaction = db.transaction as (run: unknown) => Promise<unknown>;
-const update = db.update;
 const timeout = globalThis.setTimeout, clear = globalThis.clearTimeout;
-/** Saves on their way: none of them may arrive in the next test. */
-const sent = new Set<Promise<unknown>>();
 let answer = () => {};
-afterEach(async () => { answer(); await Promise.allSettled(sent); sent.clear(); Object.assign(db, { transaction, update }); globalThis.setTimeout = timeout; globalThis.clearTimeout = clear; });
+const back = () => { relay.fault = null; relay.meanwhile = null; };
+afterEach(async () => { back(); answer(); globalThis.setTimeout = timeout; globalThis.clearTimeout = clear; });
 const wait = (ms: number) => new Promise((r) => timeout(r, ms));
 /** What happens to a number on its way to the database, from here on. */
-const onTheWay = (first: () => Promise<unknown>) => Object.assign(db, {
-  transaction: (run: unknown) => { const saved = first().then(() => transaction.call(db, run)); sent.add(saved); return saved; },
-});
+const onTheWay = (first: () => Promise<unknown>) => {
+  relay.meanwhile = { on: BEGIN, run: first };
+};
+const offline = (on = BEGIN) => { relay.fault = { how: "cut", on }; };
 
 /** Saves whose answers are held back, before or after the server has the number, in the order they were sent. */
 let waiting: (() => void)[] = [];
 const held = (when: "before" | "after") => {
   answer = () => waiting.splice(0).forEach((go) => go());
-  Object.assign(db, { transaction: (run: unknown) => {
-    const gate = () => new Promise<void>((r) => waiting.push(r));
-    const saved = when === "before" ? gate().then(() => transaction.call(db, run)) : transaction.call(db, run).then((r) => gate().then(() => r));
-    sent.add(saved);
-    return saved;
-  } });
+  relay.meanwhile = {
+    on: when === "before" ? BEGIN : /insert into "deck_activity"/,
+    run: () => new Promise<void>((r) => waiting.push(r)),
+  };
 };
 /** The server has the number, and its answer never comes through. */
-const answerLost = () => Object.assign(db, { transaction: async (run: unknown) => { await transaction.call(db, run); throw new Error("lost"); } });
+const answerLost = () => { relay.fault = { how: "cut", on: COMMIT }; };
 /** The studio's long waits, on a clock that only the test moves on. */
 let long = new Map<object, { at: number; f: () => void }>(), clock = 0;
 const stopClock = () => {
@@ -114,7 +111,7 @@ for (const [exit, goes] of Object.entries(EXITS)) {
 
   at(`${exit}: a number that cannot be saved stops it, is named, and stays in the field`, async () => {
     const s = await sits();
-    onTheWay(async () => { throw new Error("no connection"); });
+    offline();
     await s.types("60");
     await s.leavesField();
     await goes(s.tab);
@@ -123,7 +120,7 @@ for (const [exit, goes] of Object.entries(EXITS)) {
     assert.equal(s.tab.field("Days").props.value, "60");
     assert.ok(s.tab.outs.windows.every((w) => w.closed), "an empty window stays open");
     // the connection is back
-    Object.assign(db, { transaction });
+    back();
     await s.tab.press("Save again and continue");
     assert.ok(await s.until(() => s.left.some((l) => l.what === exit)), "it never went on");
     assert.equal(await s.left.find((l) => l.what === exit)!.value, 60);
@@ -182,6 +179,7 @@ async function stopsAt60(when: "before" | "after") {
   stopClock();
   await s.types("60");
   await s.tab.press("Present");
+  assert.ok(await s.until(() => waiting.length > 0), "save never reached the database");
   await passes(s.tab, 8000);
   assert.ok(await s.until(() => STOPPED.test(s.tab.text())), s.tab.text());
   assert.deepEqual(s.left.map((l) => l.what), []);
@@ -200,7 +198,7 @@ at("a colleague's number that a late answer brings is not replaced by one typed 
   await colleague(50);
   await s.types("70");
   await s.tab.does(answer);
-  Object.assign(db, { transaction });
+  back();
   await s.tab.does(() => wait(100));
   await s.tab.press("Present");
   assert.ok(await s.until(() => ASKED.test(s.tab.text())), s.tab.text());
@@ -224,7 +222,7 @@ for (const [how, goesBack] of Object.entries(BACK)) {
     await passes(s.tab, 8000);
     assert.ok(await s.until(() => !!s.tab.outs.windows[1]?.closed), "it waits without end");
     assert.deepEqual(s.left.map((l) => l.what), []);
-    Object.assign(db, { transaction });
+    back();
     await s.tab.press("Present");
     await s.tab.does(answer);
     assert.ok(await s.until(() => s.left.length > 0), s.tab.text());
@@ -237,8 +235,8 @@ for (const [how, goesBack] of Object.entries(BACK)) {
     answerLost();
     await s.types("60");
     await s.leavesField();
-    assert.ok(await s.until(() => /Not saved/.test(s.tab.text())), s.tab.text());
-    Object.assign(db, { transaction });
+    assert.ok(await s.until(() => /can't tell whether this was saved/.test(s.tab.text())), s.tab.text());
+    back();
     await goesBack(s);
     await presents(s, 45);
   });
@@ -249,7 +247,8 @@ at("a save that got lost, a colleague's number, and back to the first: the perso
   answerLost();
   await s.types("60");
   await s.leavesField();
-  Object.assign(db, { transaction });
+  assert.ok(await s.until(() => /can't tell whether this was saved/.test(s.tab.text())), s.tab.text());
+  back();
   await colleague(50);
   await s.types("45");
   await s.tab.press("Present");
@@ -264,7 +263,8 @@ at("what the person saved themselves is not called changed elsewhere", async () 
   answerLost();
   await s.types("60");
   await s.leavesField();
-  Object.assign(db, { transaction });
+  assert.ok(await s.until(() => /can't tell whether this was saved/.test(s.tab.text())), s.tab.text());
+  back();
   await s.types("70");
   await presents(s, 70);
   assert.doesNotMatch(s.tab.text(), /somewhere else/);
@@ -294,7 +294,7 @@ at("a late answer leaves alone what is typed since", async () => {
   const s = await stopsAt60("after");
   await s.types("7");
   await s.tab.does(answer);
-  Object.assign(db, { transaction });
+  back();
   await s.tab.does(() => wait(100));
   assert.equal(s.shows(), "7");
   assert.equal(await stored(), 60, "what is still being typed was sent");
@@ -332,8 +332,8 @@ at("many slow numbers are not waited for without end either", async () => {
 
 at("the number is saved after all: the stopped note clears without a continue banner, and Present opens with 60", async () => {
   const s = await stopsAt60("before");
+  back();
   await s.tab.does(answer);
-  Object.assign(db, { transaction });
   assert.ok(await s.until(() => !STOPPED.test(s.tab.text())), s.tab.text());
   assert.doesNotMatch(s.tab.text(), /can go on now/);
   assert.throws(() => s.tab.button("Continue"));
@@ -343,19 +343,18 @@ at("the number is saved after all: the stopped note clears without a continue ba
 
 at("presenting stopped for unsaved text, then a number is typed offline: Save again and continue saves the number first", async () => {
   const s = await sits();
-  onTheWay(async () => { throw new Error("no connection"); });
-  Object.assign(db, { update: () => { throw new Error("no connection"); } });
+  offline(/update "deck_values"|update "decks"/);
   await s.tab.does(() => { const p = s.tab.preview(); p.onSource(p.source.replace("For you", "For them"), "typing", p.source); });
   await s.tab.press("Present");
-  assert.ok(await s.until(() => /Your last changes are not saved yet/.test(s.tab.text())), s.tab.text());
+  assert.ok(await s.until(() => /can't tell whether your last changes were saved/.test(s.tab.text())), s.tab.text());
   assert.deepEqual(s.left.map((l) => l.what), []);
   await s.types("60");
   await s.leavesField();
-  assert.ok(await s.until(() => STOPPED.test(s.tab.text()) && /Not saved/.test(s.tab.text())), s.tab.text());
+  assert.ok(await s.until(() => STOPPED.test(s.tab.text()) && /This was not saved|can't tell whether this was saved/.test(s.tab.text())), s.tab.text());
   // the connection is back and the text saves on its own
-  Object.assign(db, { transaction, update });
+  back();
   await s.tab.does(() => window.dispatchEvent(new Event("online")));
-  assert.ok(await s.until(() => !/Your last changes are not saved yet/.test(s.tab.text())), s.tab.text());
+  assert.ok(await s.until(() => !/can't tell whether your last changes were saved/.test(s.tab.text())), s.tab.text());
   assert.ok(STOPPED.test(s.tab.text()), s.tab.text());
   await s.tab.press("Save again and continue");
   assert.ok(await s.until(() => s.left.length > 0), s.tab.text());
@@ -377,12 +376,12 @@ const STEPS: Record<string, { does: (tab: Tab) => Promise<unknown>; done: (tab: 
 for (const [step, { does, done }] of Object.entries(STEPS)) at(`${step} waits for the number, and does not happen without it`, async () => {
   const s = await sits({ versions: [VERSION] });
   await db.insert(deckVersions).values({ id: "v1", deckId: "d1", version: 1, markdown: MARKDOWN, html: "", slides: 2, data: { values: Object.fromEntries(VALUES.map((v) => [v.key, v])), charts: {} }, createdBy: "u1" });
-  onTheWay(async () => { throw new Error("no connection"); });
+  offline();
   await s.types("60");
   await does(s.tab);
   assert.ok(await s.until(() => STOPPED.test(s.tab.text())), s.tab.text());
   assert.equal(await done(s.tab), false);
-  Object.assign(db, { transaction });
+  back();
   await s.tab.press("Save again and continue");
   for (let i = 0; i < 100 && !(await done(s.tab)); i++) await s.tab.does(() => wait(20));
   assert.ok(await done(s.tab), s.tab.text());

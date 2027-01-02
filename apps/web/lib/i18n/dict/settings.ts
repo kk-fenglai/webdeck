@@ -136,6 +136,8 @@ export const SETTINGS: Record<string, string> = {
   "现在连不上 {who}，没有绑定。请稍后再试。": "We can't reach {who} right now, so it was not linked. Try again later.",
   "你在 {who} 那边取消了，没有绑定。": "You cancelled at {who}, so it was not linked.",
   "没有绑定 {who}。请再试一次。": "{who} was not linked. Please try again.",
+  "没有收到保存结果，不能确定有没有绑定 {who}。请刷新页面看一看，如果还没有绑定，再试一次。": "We didn't receive confirmation, so we can't tell whether {who} was linked. Refresh the page to check, and try again if it isn't.",
+  "没有收到保存结果，不能确定提醒金额有没有保存。请刷新页面看一看。": "We didn't receive confirmation, so we can't tell whether the alert amount was saved. Refresh the page to check.",
   "这个 {who} 账号已经绑定在另一个 Allpage 账号上，所以没有绑定。要换到这里：先退出，用这个 {who} 账号登录，在「个人账号」按提示解绑它，再回到这个账号绑定。": "This {who} account is already linked to another Allpage account, so it was not linked here. To move it: sign out, sign in with this {who} account, unlink it under My account as the page tells you, then come back to this account and link it.",
   "你已经绑定了一个 {who} 账号。要换一个，请先解绑。": "You have already linked a {who} account. To use a different one, unlink it first.",
   "解绑后不能再用 {who} 登录，要用密码或邮件链接。其他设备都要重新登录，这台设备不用。登录连接的 AI 应用也要重新连接。": "After this you can no longer sign in with {who}. Use your password or an email link. Every other device has to sign in again, but not this one. AI apps you signed in to connect have to reconnect.",

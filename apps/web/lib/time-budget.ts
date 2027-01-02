@@ -10,4 +10,8 @@ export const PDF_BUDGET_MS = 50_000;
 export const timeLeft = (budgetMs: number, startedAt: number) => Math.max(0, startedAt + budgetMs - Date.now());
 
 /** Fires when the budget is spent. One signal goes to every call of the request, so their retries and waits count too. */
-export const deadline = (budgetMs: number, startedAt: number) => AbortSignal.timeout(timeLeft(budgetMs, startedAt));
+export function deadline(budgetMs: number, startedAt: number): AbortSignal {
+  const left = timeLeft(budgetMs, startedAt);
+  // a timer of nothing fires a moment later, and by then a call can be on its way
+  return left ? AbortSignal.timeout(left) : AbortSignal.abort(new DOMException("the time was spent before this began", "TimeoutError"));
+}

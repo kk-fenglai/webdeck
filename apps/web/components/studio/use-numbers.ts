@@ -2,6 +2,8 @@
 import { useRef, useState } from "react";
 import type { DeckData, DeckValue } from "@webdeck/deck";
 import { updateValue } from "@/app/(admin)/slides/actions";
+import { msg, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 import { editText, parseEditInput } from "@/lib/slides/studio";
 
 /** How long one number may be on its way before whoever waits is told. An answer that comes later still counts. */
@@ -19,6 +21,7 @@ export type TypedNumber = {
   sent: Value[];
   /** `idle`: being typed. `saving`: to be saved, or on its way. `error`: nobody waits for it any more. `changed`: somebody else changed the number, and the person has to choose. */
   state: "idle" | "saving" | "error" | "invalid" | "changed";
+  error?: Message;
 };
 
 /** The value that is typed; null when it is none. An empty field stands for the number typed over. */
@@ -55,7 +58,7 @@ export function useNumbers({ deckId, userId, initial, onSaved, textSent }: {
   const set = (key: string, next: TypedNumber | null) => put({ typed: withNumber(key, next) });
 
   /** Nobody waits any longer. What is on its way stays so, and its answer is taken in when it comes. */
-  const giveUp = () => put({ typed: Object.fromEntries(Object.entries(now.current.typed).map(([key, n]) => [key, n.state === "saving" ? { ...n, state: "error" as const } : n])) });
+  const giveUp = () => put({ typed: Object.fromEntries(Object.entries(now.current.typed).map(([key, n]) => [key, n.state === "saving" ? { ...n, state: "error" as const, error: msg("save.unknown") } : n])) });
   const waitForOne = () => {
     clearTimeout(patience.current.one);
     patience.current.one = setTimeout(() => { patience.current.one = undefined; giveUp(); }, PATIENCE_MS);
@@ -75,7 +78,7 @@ export function useNumbers({ deckId, userId, initial, onSaved, textSent }: {
     const isOwn = latest && n?.sent.includes(latest.value) && latest.edited?.by === userId;
     const settled = !n || !latest || (ok && valueOf(n) === value) || valueOf(n) === latest.value;
     // an emptied field stands for the number typed over, so that one stays until the field is left
-    const next = settled ? null : isOwn && !n.text.trim() ? n : isOwn ? { ...n, over: latest, sent: [] } : { ...n, sent: [], state: "changed" as const };
+    const next = settled ? null : isOwn && !n.text.trim() ? n : isOwn ? { ...n, over: latest, sent: [], error: undefined } : { ...n, sent: [], state: "changed" as const, error: undefined };
     put({ data, typed: withNumber(key, next) });
     onSaved();
   };
@@ -92,14 +95,23 @@ export function useNumbers({ deckId, userId, initial, onSaved, textSent }: {
       set(key, { ...n, sent: [...n.sent, value] });
       onItsWay.current = true;
       waitForOne();
-      const r = await updateValue(deckId, key, value, n.over.value).catch(() => null);
-      onItsWay.current = false;
-      clearTimeout(patience.current.one);
-      patience.current.one = undefined;
-      if (r) answered(key, value, r.ok, r.ok ? r.value : r.latest);
-      else {
+      try {
+        const r = await updateValue(deckId, key, value, n.over.value);
+        onItsWay.current = false;
+        clearTimeout(patience.current.one);
+        patience.current.one = undefined;
+        if (r.ok) answered(key, value, true, r.value);
+        else if (r.latest) answered(key, value, false, r.latest);
+        else {
+          const left = now.current.typed[key];
+          if ((left?.state === "saving" || left?.state === "error") && valueOf(left) === value) set(key, { ...left, state: "error", error: r.error });
+        }
+      } catch (e) {
+        onItsWay.current = false;
+        clearTimeout(patience.current.one);
+        patience.current.one = undefined;
         const left = now.current.typed[key];
-        if (left?.state === "saving" && valueOf(left) === value) set(key, { ...left, state: "error" });
+        if ((left?.state === "saving" || left?.state === "error") && valueOf(left) === value) set(key, { ...left, state: "error", error: noAnswer(e, "save.unknown") });
       }
     }
     running.current = false;
@@ -113,7 +125,7 @@ export function useNumbers({ deckId, userId, initial, onSaved, textSent }: {
     if (decided) set(key, { ...n, over: now.current.data.values[key] ?? n.over });
     if (toSend(key) === undefined) return;
     const asked = now.current.typed[key];
-    set(key, { ...asked, text: asked.text.trim() ? asked.text : editText(asked.over), state: "saving" });
+    set(key, { ...asked, text: asked.text.trim() ? asked.text : editText(asked.over), state: "saving", error: undefined });
     clearTimeout(patience.current.all);
     patience.current.all = setTimeout(giveUp, ALL_PATIENCE_MS);
     if (onItsWay.current && !patience.current.one) waitForOne();
@@ -127,8 +139,8 @@ export function useNumbers({ deckId, userId, initial, onSaved, textSent }: {
     type: (key: string, text: string | null) => {
       const n = now.current.typed[key] ?? { over: now.current.data.values[key], sent: [], state: "idle" };
       // an unanswered save may still change the number, so going back is one more thing to save
-      if (text === null) set(key, n.sent.length ? { ...n, text: editText(n.over), state: "idle" } : null);
-      else set(key, { ...n, text, state: n.state === "changed" ? n.state : "idle" });
+      if (text === null) set(key, n.sent.length ? { ...n, text: editText(n.over), state: "idle", error: undefined } : null);
+      else set(key, { ...n, text, state: n.state === "changed" ? n.state : "idle", error: undefined });
     },
     setData: (data: DeckData) => put({ data }),
     /** Saves everything typed. Resolves to the keys of what the server still does not have. */

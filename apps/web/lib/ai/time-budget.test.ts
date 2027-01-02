@@ -11,6 +11,7 @@ import { BlockList, type AddressInfo } from "node:net";
 import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db } from "../db";
+import { closeDatabase } from "../db/test-db";
 import { decks, deckTranslations, generations, knowledgeFiles, productCards } from "../db/schema";
 import { errorInUrl, msg, sentence, type Message } from "../i18n/errors";
 import { stageOf } from "../knowledge/progress";
@@ -34,7 +35,7 @@ beforeEach(async () => {
 });
 afterEach(() => mock.restoreAll());
 // its own timer waits for the time these tests were ahead
-after(() => (db as unknown as { $client: { close: () => Promise<void> } }).$client.close());
+after(closeDatabase);
 
 /** Fails a wait that would otherwise hold the whole run. */
 const soon = <T>(p: Promise<T>) => {
