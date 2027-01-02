@@ -33,7 +33,7 @@ function internalNote(f: SourceFile): string {
 export function sourceBody(f: SourceFile): string {
   return f.sheets?.length
     ? `${internalNote(f)}Sheets (cell address = shown text):\n${sheetsToPrompt(sentFile(f).sheets!)}`
-    : f.pages.map((p) => `[page ${p.page}]\n${p.text}`).join("\n\n") || "(empty)";
+    : f.pages.map((p) => `[page ${p.page}]\n${p.text}`).join("\n\n") || (f.kind === "image" ? "(image)" : "(empty)");
 }
 
 /** Converts stored SourceFile rows into free-page attachments, preserving any legacy truncated-sheet flag. */
@@ -98,7 +98,9 @@ export function sourcesText(sources: SourceFile[], maxChars = MAX_SOURCE_CHARS):
   if (!sources.length) return "(no source files)";
   const prepared = prepareSources(sources, maxChars);
   if (!prepared.ok) throw new SourceOverflowError(prepared.message);
-  return prepared.files.map((f) => `<file id="${f.id}">\n${f.text}\n</file>`).join("\n\n");
+  return prepared.files
+    .map((f) => `<file id=${JSON.stringify(f.id)}${f.name ? ` name=${JSON.stringify(f.name)}` : ""}${f.isImage ? ` image="yes"` : ""}>\n${f.text}\n</file>`)
+    .join("\n\n");
 }
 
 /**

@@ -1,5 +1,6 @@
 import { UserError } from "@/lib/errors";
 import { msg, readMessage, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 /** Browser side of a direct upload: asks where to send the file for use in `space`, sends it there, and returns its key. */
 export async function sendFile(file: File, space: string): Promise<string> {
@@ -23,5 +24,6 @@ export const attachKey = (url: string, key: string) =>
 
 /** Sends the file, then attaches it where `url` says, as { key }. `space` is the one the project there belongs to. */
 export async function attachFile(url: string, file: File, space: string) {
-  return attachKey(url, await sendFile(file, space));
+  const key = await sendFile(file, space);
+  return attachKey(url, key).catch((e) => { throw new UserError(noAnswer(e, "step.unknown")); });
 }

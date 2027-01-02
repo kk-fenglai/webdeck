@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { frameWrapper } from "./frame";
-import { ON_PHONE } from "./phone";
+import * as phoneMod from "./phone";
+const { ON_PHONE, isPhoneEnv } = phoneMod;
 
 const chrome = (system: string, mobile = "") => `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0${mobile} Safari/537.36`;
 const safari = (system: string) => `Mozilla/5.0 (${system}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Safari/605.1.15`;
@@ -10,7 +12,12 @@ const ANDROID = "Linux; Android 10; K", LINUX = "X11; Linux x86_64", MAC = "Maci
 type Device = [name: string, userAgent: string, screen: [number, number], pointer: string];
 const onPhone = ([, userAgent, [width, height], pointer]: Device) =>
   vm.runInNewContext(`${ON_PHONE};onPhone()`, { navigator: { userAgent }, screen: { width, height }, matchMedia: (q: string) => ({ matches: q === `(pointer: ${pointer})` }), Math });
-const each = (want: boolean, devices: Device[]) => { for (const d of devices) assert.equal(onPhone(d), want, d[0]); };
+const each = (want: boolean, devices: Device[]) => {
+  for (const d of devices) {
+    assert.equal(onPhone(d), want, `ON_PHONE: ${d[0]}`);
+    assert.equal(isPhoneEnv({ userAgent: d[1], screenWidth: d[2][0], screenHeight: d[2][1], coarsePointer: d[3] === FINGER }), want, `isPhoneEnv: ${d[0]}`);
+  }
+};
 
 // The names and sizes are what emulators said, or, where the name ends in *, what the source or the documents of the browser say.
 test("phones, also those that ask for the desktop site", () => each(true, [
@@ -50,4 +57,9 @@ test("the sentence for a phone's paper is in the page's language, and does not s
   const said = (lang: string) => /<div id="wd-phone" lang="([^"]*)" dir="ltr">([^<]*)</.exec(frameWrapper({ title: "t", lang, src: "https://app.test/doc" }))!.slice(1).join(" ");
   for (const lang of ["zh-CN", "zh"]) assert.equal(said(lang), "zh-CN 请用电脑打开这个网址，再打印。");
   for (const lang of ["en", "de", "ar"]) assert.equal(said(lang), "en To print this page, open this address on a computer.");
+});
+
+test("phone detection rule is defined only once in phone.ts", () => {
+  const src = readFileSync(new URL("./phone.ts", import.meta.url), "utf8");
+  assert.equal((src.match(/iPhone\|iPod/g) ?? []).length, 1, "phone detection regex should appear only once");
 });

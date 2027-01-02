@@ -2,13 +2,14 @@
 import { useRouter } from "next/navigation";
 import { flushSync } from "react-dom";
 import { useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Check, Play, Send, Trash2 } from "lucide-react";
+import { Check, Play, Send } from "lucide-react";
 import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
+import { hydrateSlideImages } from "@/lib/pages/slots";
 import type { PreviewEdit, Unfit } from "@/components/deck-preview";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
-import { ReportDataPanel, type TypedNumber } from "@/components/slides-data-panel";
+import { ReportDataPanel } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
 import type { Money, Receipt } from "@/lib/receipt";
@@ -26,7 +27,8 @@ import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/can
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { useDraft } from "@/components/studio/use-draft";
 import { FitNote, PdfNote } from "@/components/studio/fit-note";
-import { SaveNotes } from "@/components/studio/save-notes";
+import { useNumbers } from "@/components/studio/use-numbers";
+import { NumberNote, SaveNotes } from "@/components/studio/save-notes";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
@@ -37,18 +39,21 @@ import { LeftFiles, useRequest } from "@/components/studio/use-request";
 import { useStudioAddress } from "@/components/studio/use-studio-address";
 import { mergeAttachments, useTurnStop } from "@/components/studio/use-turn-stop";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
-import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
+import { publishButton, STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
-import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, roomForSlide, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
 import { pastePlain } from "@/lib/slides/plain-text";
-import { removeSlide, reportSlides } from "@/lib/slides/turn";
+import type { SlideReplacement } from "@/lib/slides/attempts";
+import { slideNow } from "@/lib/slides/merge-draft";
+import { addedSlideIndex, insertSlide, moveSlide, removeSlide, reportSlides } from "@/lib/slides/turn";
 import { kindOf, type StepKind, type Way } from "@/lib/slides/undo-record";
 import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
 import { markFailedTurns, parseSse, previewMarkdown, slideValueKeys, streamingData } from "@/lib/slides/studio";
 import { deleteReport, earlierVersions, restoreSlidesVersion, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
-import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
+import { isUnsure, msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 export type StudioMessage = {
   id: string;
@@ -70,7 +75,7 @@ type TurnPhase =
   | { kind: "slide"; index: number } | { kind: "reply" } | { kind: "saving" };
 
 /** A chat turn in flight: what has streamed so far. */
-export type Turn = { slideIndex: number | null; phase: TurnPhase; files: string[]; slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
+export type Turn = { slideIndex: number | null; phase: TurnPhase; files: string[]; slides: string[]; replacements: SlideReplacement[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
 
 /** A slide's first heading as plain text, for "just wrote" under the current step; value and chart references become "…". */
 const slideHeading = (md: string) => /^#{1,6}\s+(.+)$/m.exec(md)?.[1].replace(/\{\{[^}]*\}\}/g, "…").replace(/[*_`]/g, "").trim();
@@ -91,6 +96,8 @@ export type StudioProps = {
   messages: StudioMessage[];
   /** fileId → name for files still attached to the report (deck_sources). */
   files: Record<string, string>;
+  /** imageId → signed `/api/pages/img/[token]` URL for photos stored on this deck. */
+  images: Record<string, string>;
   /** fileId → the columns of an attached spreadsheet that look internal; empty for a viewer. */
   internal: Record<string, InternalColumns>;
   /** userId → display name, for manual-edit marks. */
@@ -145,24 +152,49 @@ export function SlidesStudio(props: StudioProps) {
   const canManage = can(access.level, "manage", ctx);
   const router = useRouter();
   const [typed, setTyped] = useState<Typed | null>(null);
-  const [typedNumbers, setTypedNumbers] = useState<Record<string, TypedNumber>>({});
   const [composing, setComposing] = useState(false);
-  const [data, setData] = useState(props.data);
+  /** The server's data a number was edited over; until the page is read again, the link is behind by that edit. */
+  const [editedOver, setEditedOver] = useState<DeckData | null>(null);
+  const numbers = useNumbers({ deckId: deck.id, userId: props.me, initial: props.data, onSaved: () => setEditedOver(props.data), textSent: () => draft.underWay() });
+  const { data, setData } = numbers;
+  /** The first of these numbers that a slide has, and that slide; the others hold nothing up. */
+  const looseNumber = (text: string, keys: string[]) => {
+    if (!keys.length) return null;
+    for (const [slide, words] of reportSlides(text).entries()) {
+      const found = slideValueKeys(words, data).find(({ key }) => keys.includes(key));
+      if (found) return { slide, key: found.key };
+    }
+    return null;
+  };
   /** Whether something on the screen is in no text or number yet: an input method composes it, or it stands in the field of a number the slides have. */
-  const isLoose = (text: string) => composing || typed?.composing !== undefined
-    || (Object.keys(typedNumbers).length > 0 && reportSlides(text).some((slide) => slideValueKeys(slide, data).some(({ key }) => typedNumbers[key])));
+  const isLoose = (text: string) => composing || typed?.composing !== undefined || looseNumber(text, Object.keys(numbers.typed)) !== null;
   const [reveal, setReveal] = useState<{ source: string; slide: number; offset: number } | null>(null);
   const draft = useDraft({
     deckId: deck.id, userId: props.me, canEdit, initial: { markdown: props.markdown, mark: props.mark, changedAt: props.changedAt },
     onBusy: () => void refreshLock(),
     // also under the caret: not every browser takes it out of the page when a button beside the page is pressed
     onKept: (instead) => { if (instead) setReveal(instead); router.refresh(); },
+    onMerged: (before, after) => {
+      const was = reportSlides(before);
+      const is = reportSlides(after);
+      const watching = selectedRef.current !== null ? selectedRef.current : panelRef.current === "text" ? 0 : null;
+      if (watching !== null && watching < was.length && is.length) {
+        const next = slideNow(was, is, watching);
+        if (next !== null && next !== watching) {
+          selectedRef.current = next;
+          setSelected(next);
+          setTyped((cur) => (cur && cur.index === watching ? { ...cur, index: next } : cur));
+        }
+      }
+    },
     loose: isLoose,
   });
   const { markdown } = draft;
+  const markdownRef = useRef(markdown);
+  markdownRef.current = markdown;
   const loose = isLoose(markdown);
-  /** The server's data a number was edited over; until the page is read again, the link is behind by that edit. */
-  const [editedOver, setEditedOver] = useState<DeckData | null>(null);
+  /** The text is saved, and nobody knows whether a number is. */
+  const unsureNumber = (draft.state === "idle" || draft.state === "saved") && Object.values(numbers.typed).some((n) => n.error && isUnsure(n.error));
   const [theme, setTheme] = useState({ slug: deck.theme, css: props.themeCss });
   const [messages, setMessages] = useState(props.messages);
   const [turn, setTurn] = useState<Turn | null>(null);
@@ -170,6 +202,8 @@ export function SlidesStudio(props: StudioProps) {
   const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
   const [turnError, setTurnError] = useState<Message | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const [mode, setMode] = useState<PreviewMode>("web");
   /** The slides that do not fit when presented, as the preview last measured them. */
   const [unfit, setUnfit] = useState<Unfit[]>([]);
@@ -177,6 +211,8 @@ export function SlidesStudio(props: StudioProps) {
   const [submitted, setSubmitted] = useState(deck.submitted);
   const { dialog, setDialog, notice, refused: formRefused, panel: askedPanel } = useStudioAddress("slides");
   const [panel, setPanel] = useState<PanelKey>(askedPanel);
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
   const analyticsRef = useRef<HTMLDivElement>(null);
   const internal = useInternalColumns(deck.id, props.internal);
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
@@ -217,20 +253,25 @@ export function SlidesStudio(props: StudioProps) {
   const replacing = turn !== null || restoring;
 
   // Text can be edited in place by whoever may edit and may select text in the preview; not while a turn streams.
+  const [images, setImages] = useState(props.images);
+  useEffect(() => {
+    setImages((prev) => ({ ...prev, ...props.images }));
+  }, [props.images]);
   const editable = canEdit && canDownload;
-  const shownMarkdown = turn ? previewMarkdown(markdown, turn.slides, turn.slideIndex) : markdown;
+  const shownMarkdown = turn ? previewMarkdown(markdown, turn.slides, null, turn.replacements) : markdown;
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
     try {
-      return { ...buildDeck(shownMarkdown, { for: "studio", meta: { title: deck.title, lang: deck.lang, theme: theme.slug }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn, themeCss: () => theme.css }), md: shownMarkdown };
+      const built = buildDeck(shownMarkdown, { for: "studio", meta: { title: deck.title, lang: deck.lang, theme: theme.slug }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn, themeCss: () => theme.css });
+      return { ...built, html: hydrateSlideImages(built.html, images), md: shownMarkdown };
     } catch (e) {
       return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[], md: shownMarkdown };
     }
-  }, [shownMarkdown, shownData, files, theme, deck.title, deck.lang, props.brand, editable, turn]);
+  }, [shownMarkdown, shownData, files, images, theme, deck.title, deck.lang, props.brand, editable, turn]);
 
   // Throttle iframe reloads while slides stream in.
   // The page and what it was built from travel together, so the preview knows what it shows.
-  const look = useMemo(() => JSON.stringify([shownData, files, theme.slug, props.brand, deck.title, deck.lang, turn !== null]), [shownData, files, theme, props.brand, deck.title, deck.lang, turn]);
+  const look = useMemo(() => JSON.stringify([shownData, files, images, theme.slug, props.brand, deck.title, deck.lang, turn !== null]), [shownData, files, images, theme, props.brand, deck.title, deck.lang, turn]);
   const [shown, setShown] = useState({ html: build.html, md: build.md, look });
   const lastSwap = useRef(0);
   useEffect(() => {
@@ -258,7 +299,7 @@ export function SlidesStudio(props: StudioProps) {
   useEffect(() => {
     if (arrived.current === props.changedAt) return;
     arrived.current = props.changedAt;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft decides whether this answer is newer than what is known here
+    // the draft decides whether this answer is newer than what is known here
     if (draft.arrived({ markdown: props.markdown, mark: props.mark, changedAt: props.changedAt })) setData(props.data);
   });
   // Going back shows the page as the router kept it, however old; the lock's answer says whether there is a newer one.
@@ -266,22 +307,31 @@ export function SlidesStudio(props: StudioProps) {
 
   // What reads the slides from the server waits until everything typed is there, and does not go on without it.
   const [blocked, setBlocked] = useState<{ again: () => void } | null>(null);
-  if (blocked && (draft.state === "saved" || draft.state === "idle")) setBlocked(null);
+  const unsavedNumber = looseNumber(markdown, Object.keys(numbers.typed));
+  if (blocked && !unsavedNumber && (draft.state === "saved" || draft.state === "idle")) setBlocked(null);
+  /** Resolves to whether the server has every word and number typed here. A number it does not have is shown to the person. */
+  const allSaved = async () => {
+    // the text first: the numbers wait for what is on its way
+    const [text, left] = await Promise.all([draft.saved(), numbers.saved()]);
+    const number = looseNumber(markdown, left);
+    if (number) { setSelected(number.slide); setPanel("data"); }
+    if (text && !number) setBlocked(null);
+    return text && !number;
+  };
   const whenSaved = async (run: () => void) => {
-    const ok = await draft.saved();
-    setBlocked(ok ? null : { again: () => void whenSaved(run) });
-    if (ok) run();
+    const ok = await allSaved();
+    if (ok) run(); else setBlocked({ again: () => void whenSaved(run) });
   };
   const [opening, startOpening] = useTransition();
   // the dialog, which the server renders, must describe the slides it publishes
   const openPublish = () => whenSaved(() => startOpening(() => { router.refresh(); setDialog("publish"); }));
   const present = () => {
     const url = `/api/decks/${deck.id}/preview?mode=present`;
-    if (!draft.hasUnsaved()) { window.open(url, "_blank", "noopener"); return; }
+    if (!draft.hasUnsaved() && !numbers.hasUnsaved()) { setBlocked(null); window.open(url, "_blank", "noopener"); return; }
     // opened in the click: a browser blocks a window that comes later
     const win = window.open("", "_blank");
-    void draft.saved().then((ok) => {
-      setBlocked(ok ? null : { again: present });
+    void allSaved().then((ok) => {
+      if (!ok) setBlocked({ again: present });
       if (!ok || !win) { win?.close(); return; }
       win.opener = null;
       win.location.replace(url);
@@ -374,10 +424,6 @@ export function SlidesStudio(props: StudioProps) {
     e.preventDefault();
     putInBox(el, next);
   };
-  const addSlide = () => {
-    const el = textBox.current;
-    if (el) putInBox(el, roomForSlide(el.value, document.activeElement === el ? el.selectionStart : null));
-  };
   const writeByHand = (openTools: () => void) => {
     flushSync(() => { setPanel("text"); openTools(); });
     textBox.current?.focus();
@@ -390,10 +436,31 @@ export function SlidesStudio(props: StudioProps) {
     setTyped(null);
     draft.leftBox();
   };
-  const deleteSlide = () => {
-    if (slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: target + 1 }))) return;
-    draft.ownEdit(removeSlide(markdown, target), { kind: "whole" }, markdown);
-    setSelected(target > 0 ? target - 1 : 0);
+  const movePage = (from: number, to: number) => {
+    if (locked || from < 0 || from >= slides.length || to < 0 || to >= slides.length || from === to) return;
+    setTyped(null);
+    draft.ownEdit(moveSlide(markdown, from, to), { kind: "whole" }, markdown);
+    if (selected === from) setSelected(to);
+    else if (selected !== null) {
+      if (from < selected && to >= selected) setSelected(selected - 1);
+      else if (from > selected && to <= selected) setSelected(selected + 1);
+    }
+  };
+  const deletePage = (index: number) => {
+    if (locked || slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: index + 1 }))) return;
+    setTyped(null);
+    draft.ownEdit(removeSlide(markdown, index), { kind: "whole" }, markdown);
+    if (selected === index) setSelected(index > 0 ? index - 1 : 0);
+    else if (selected !== null && selected > index) setSelected(selected - 1);
+  };
+  const addPage = () => {
+    if (locked) return;
+    const template = lang === "en" ? "## New Slide\n\n" : "## 新页面\n\n";
+    setTyped(null);
+    const next = slides.length === 0 ? template : insertSlide(markdown, template);
+    draft.ownEdit(next, { kind: "whole" }, markdown);
+    setSelected(slides.length);
+    setVisit((v) => v + 1);
   };
   const editInPreview: PreviewEdit["onSource"] = (next, kind, before) => draft.ownEdit(next, { kind }, before);
 
@@ -429,15 +496,15 @@ export function SlidesStudio(props: StudioProps) {
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
     if (!retryOf) request.sending(message, attachments);
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
-    setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], values: [], charts: [], reply: "" });
+    setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], replacements: [], values: [], charts: [], reply: "" });
     setTurnError(null);
     const entry = turnStop.beginTurn({ message, attachments, before, preStart: true });
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
-    // the turn starts from the Markdown on the server; text edited a moment ago must be there first
-    const draftOk = await draft.saved();
+    // the turn starts from what the server has; words and numbers typed a moment ago must be there first
+    const savedOk = await allSaved();
     if (!turnStop.isActive(entry)) return;
-    if (!draftOk) {
+    if (!savedOk) {
       turnStop.finishTurn(entry);
       setMessages(before);
       if (!replaceId) {
@@ -448,7 +515,6 @@ export function SlidesStudio(props: StudioProps) {
       return;
     }
     turnStop.markStarted(entry);
-    setBlocked(null);
     setRefused(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -456,6 +522,8 @@ export function SlidesStudio(props: StudioProps) {
     let stored = false;
     let reply = "";
     let failure: Message | null = null;
+    const streamedSlides: string[] = [];
+    const streamedReplacements: SlideReplacement[] = [];
     try {
       const res = await fetch(`/api/slides/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
@@ -499,7 +567,13 @@ export function SlidesStudio(props: StudioProps) {
             setTurn((x) => x && { ...x, phase });
           } else if (ev.event === "saving") setTurn((x) => x && { ...x, phase: { kind: "saving" } });
           else if (ev.event === "data") setTurn((x) => x && { ...x, values: [...x.values, ...payload.values], charts: [...x.charts, ...payload.charts] });
-          else if (ev.event === "slide") setTurn((x) => x && { ...x, slides: [...x.slides, payload.markdown] });
+          else if (ev.event === "slide") {
+            if (typeof payload.replace === "number") streamedReplacements.push({ index: payload.replace, markdown: payload.markdown });
+            else streamedSlides.push(payload.markdown);
+            setTurn((x) => x && (typeof payload.replace === "number"
+              ? { ...x, replacements: [...x.replacements, { index: payload.replace, markdown: payload.markdown }] }
+              : { ...x, slides: [...x.slides, payload.markdown] }));
+          }
           else if (ev.event === "reply") { reply = payload.text; setTurn((x) => x && { ...x, reply }); }
           else if (ev.event === "stopped") {
             finished = true;
@@ -516,8 +590,25 @@ export function SlidesStudio(props: StudioProps) {
           } else if (ev.event === "done") {
             finished = true;
             turnStop.onTurnTerminal();
+            if (payload.images) setImages((prev) => ({ ...prev, ...payload.images }));
+            const was = reportSlides(markdownRef.current);
+            const is = reportSlides(payload.markdown);
+            const aiAdded = streamedReplacements.length > 0
+              ? streamedReplacements.some((r) => reportSlides(r.markdown).length > 1)
+              : streamedSlides.length === 0 || streamedSlides.length > was.length;
+            const added = aiAdded ? addedSlideIndex(was, is) : null;
             draft.replaced(payload.markdown, payload.mark, "ai");
             setData(payload.data);
+            if (added !== null) {
+              setSelected(added);
+              setVisit((v) => v + 1);
+            } else {
+              const watching = selectedRef.current;
+              if (watching !== null && watching < was.length && is.length) {
+                const next = slideNow(was, is, watching);
+                if (next !== null && next !== watching) setSelected(next);
+              }
+            }
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status
           }
@@ -581,13 +672,13 @@ export function SlidesStudio(props: StudioProps) {
   const restore = async (version: number, ask = true) => {
     if (restoring || (ask && !window.confirm(t("把第 {n} 版恢复成最新版本？发布后读者才会看到。", { n: version })))) return;
     setRestoring(true);
-    if (!(await draft.saved())) {
+    if (!(await allSaved())) {
       setRestoring(false);
       setDialog(null);
       setBlocked({ again: () => void restore(version, ask) });
       return;
     }
-    const r = await restoreSlidesVersion(deck.id, version, draft.mark()).catch(() => ({ ok: false as const, error: msg("version.restore") }));
+    const r = await restoreSlidesVersion(deck.id, version, draft.mark()).catch((e) => ({ ok: false as const, error: noAnswer(e, "step.unknown") }));
     setRestoring(false);
     if (!r.ok) { window.alert(sentence(lang, r.error)); router.refresh(); return; }
     draft.replaced(r.value.markdown, r.value.mark, "restore");
@@ -643,7 +734,7 @@ export function SlidesStudio(props: StudioProps) {
   const whyNot = hasContent ? undefined : t("还没有内容。");
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
   const notNow = !hasContent && !props.publication ? t("还没有内容。") : generating ? heldBy ?? t("AI 正在写") : null;
-  const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
+  const publishLabel = t(publishButton("slides", props.publication && { outdated }));
   const kind = STUDIO_KINDS.slides;
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
 
@@ -665,9 +756,9 @@ export function SlidesStudio(props: StudioProps) {
   const actions = (
     <>
       {draft.state === "failed" ? (
-        <button type="button" onClick={() => void draft.save()} className="text-xs font-semibold underline max-sm:hidden">{t("保存失败")} · {t("重试")}</button>
+        <button type="button" onClick={() => void draft.save()} className="text-xs font-semibold underline max-sm:hidden">{t(draft.unsure ? "不确定有没有保存" : "保存失败")} · {t(draft.unsure ? "再保存一次" : "重试")}</button>
       ) : (loose || draft.state !== "idle") && (
-        <span role="status" className="text-xs text-muted max-sm:hidden">{t(draft.state === "pending" ? "保存中…" : draft.state === "saved" && !loose ? "已保存" : "还没保存")}</span>
+        <span role="status" className="text-xs text-muted max-sm:hidden">{t(draft.state === "pending" ? "保存中…" : draft.state === "saved" && !loose ? "已保存" : draft.unsure || unsureNumber ? "不确定有没有保存" : "还没保存")}</span>
       )}
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access}
@@ -687,7 +778,7 @@ export function SlidesStudio(props: StudioProps) {
         <Play size={16} /><span className="hidden sm:inline">{t("放映")}</span>
       </button>
       {props.slots && (
-        <button type="button" disabled={notNow !== null || opening} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
+        <button type="button" disabled={notNow !== null || opening} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className={`${props.publication && !outdated ? "btn-ghost" : "btn-primary"} h-9 gap-1.5 px-3`}>
           <Send size={16} /><span className="hidden sm:inline">{publishLabel}</span>
         </button>
       )}
@@ -708,6 +799,7 @@ export function SlidesStudio(props: StudioProps) {
       </p>
     ),
     (draft.state === "failed" || draft.state === "busy" || draft.state === "conflict") && <SaveNotes key="save" draft={draft} blocked={blocked} />,
+    blocked && unsavedNumber && <NumberNote key="number" label={data.values[unsavedNumber.key]?.label || unsavedNumber.key} typed={numbers.typed[unsavedNumber.key]} onAgain={blocked.again} />,
     canEdit && !generating && goBack !== undefined && (
       <p key="replaced" role="status" className="note flex flex-wrap items-center gap-x-3 gap-y-2 bg-background">
         {justRestored
@@ -737,12 +829,6 @@ export function SlidesStudio(props: StudioProps) {
     <div className="flex h-full flex-col">
       <div className="@container flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
         <span className="flex items-center gap-2 whitespace-nowrap text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}{undoButtons && <span className="lg:hidden">{undoButtons}</span>}</span>
-        {editable && heldBy === null && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || locked} title={slides.length < 2 ? t("至少保留一页") : undefined} aria-label={t("删除此页")}
-          className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-muted hover:bg-hover disabled:opacity-45">
-          <Trash2 size={14} />
-          {/* beside the undo buttons, a narrow phone has room for the icon only */}
-          <span className="hidden whitespace-nowrap @[270px]:inline lg:inline">{t("删除此页")}</span>
-        </button>}
       </div>
       {whyRefused && <div className="px-4 pb-2 lg:hidden"><WhyNot why={whyRefused} onClose={() => setRefusedWay(null)} /></div>}
       <textarea ref={textBox} value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, e.nativeEvent as InputEvent)} onKeyDown={keyInBox}
@@ -751,7 +837,7 @@ export function SlidesStudio(props: StudioProps) {
         readOnly={!editable || replacing || (locked && !typed)} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
-        <button type="button" disabled={!editable || locked} className="link text-text" onMouseDown={(e) => e.preventDefault()} onClick={addSlide}>--- {t("分页")}</button> · <span className="text-text"># {t("标题@mark")}</span> · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
+        <span className="text-text">---</span> {t("分页")} · <span className="text-text"># {t("标题@mark")}</span> · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
       </p>
     </div>
   );
@@ -759,18 +845,19 @@ export function SlidesStudio(props: StudioProps) {
   const heldSince = lock.startedAt ?? behind?.startedAt ?? null;
   const progress: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
     : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: heldSince, slowAt: heldSince === null ? Infinity : heldSince + SLOW_TURN_MS } : null;
-  function turnStep({ phase, slideIndex, slides, values, charts }: Turn): TurnStep {
+  function turnStep({ phase, slides, replacements, values, charts }: Turn): TurnStep {
     switch (phase.kind) {
       case "start": return { title: t("开始干活"), detail: t("收到，正在叫醒 AI") };
       case "reading": return { title: t("正在读材料"), detail: phase.files.length ? phase.files.join("、") : t("读你的要求和现有内容") };
       case "data": return { title: t("正在整理数字"), detail: t("从材料里取出要用的数字和图表") };
       case "slide": {
-        const last = slides.at(-1);
+        const doneCount = slides.length + replacements.length;
+        const last = replacements.at(-1)?.markdown ?? slides.at(-1);
         const heading = last && slideHeading(last);
         // the slide closed and the model has not started the next part yet
-        const finished = slides.length > phase.index - (slideIndex ?? 0);
+        const finished = doneCount > phase.index;
         return {
-          title: finished ? t("已写好 {n} 页", { n: slides.length }) : t(slideIndex === null ? "正在写第 {n} 页" : "正在改第 {n} 页", { n: phase.index + 1 }),
+          title: finished ? t("已写好 {n} 页", { n: doneCount }) : t(replacements.length ? "正在改第 {n} 页" : "正在写第 {n} 页", { n: phase.index + 1 }),
           detail: heading ? t("刚写完：{title}", { title: heading })
             : values.length || charts.length ? t("已取出 {n} 个数字、{m} 张图表", { n: values.length, m: charts.length }) : undefined,
         };
@@ -791,9 +878,9 @@ export function SlidesStudio(props: StudioProps) {
     {
       key: "data" as const, label: t(kind.panels[1].label),
       body: current !== null ? (
-        <ReportDataPanel deckId={deck.id} index={current} slide={slides[current] ?? ""} data={shownData}
-          files={files} people={props.people} canEdit={canEdit && heldBy === null && !restoring} onSaved={(next) => { setData(next); setEditedOver(props.data); }}
-          typed={typedNumbers} onTyped={(key, next) => setTypedNumbers((all) => { const rest = { ...all }; delete rest[key]; return next ? { ...rest, [key]: next } : rest; })} />
+        <ReportDataPanel index={current} slide={slides[current] ?? ""} data={shownData}
+          files={files} people={props.people} canEdit={canEdit && heldBy === null && !restoring}
+          typed={numbers.typed} onTyped={numbers.type} onSave={(key, decided) => void numbers.save(key, decided)} />
       ) : (
         <p className="px-4 pt-1 text-sm text-muted">{t("选一页查看它用到的数字")}</p>
       ),
@@ -816,7 +903,7 @@ export function SlidesStudio(props: StudioProps) {
       onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
       <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} onStop={canStop ? () => void stopTurn() : undefined} stopping={stopping} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
-        selectedLabel={heldBy ?? (current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null)} onClearSelected={heldBy ? undefined : () => setSelected(null)}
+        selectedLabel={heldBy} onClearSelected={undefined}
         onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
   );
@@ -829,7 +916,12 @@ export function SlidesStudio(props: StudioProps) {
         title={deck.title}
         subtitle={[deck.customerName, deck.department, deck.period].filter(Boolean).join(" · ")}
         actions={actions}
-        pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
+        pages={{
+          titles: build.slideTitles,
+          current,
+          onSelect: setSelected,
+          actions: editable && heldBy === null ? { disabled: locked, onMove: movePage, onDelete: deletePage, onAdd: addPage } : undefined,
+        }}
         assets={assets}
         canvas={(openTools) =>
           <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} total={build.slides} onSelect={setSelected}

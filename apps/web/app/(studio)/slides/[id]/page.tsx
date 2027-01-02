@@ -1,5 +1,6 @@
 import { openStudio } from "@/lib/editor-url";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { senderOf } from "@/lib/author";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
 import { moneyOf, receiptsIn, receiptsOfReplies } from "@/lib/charging";
@@ -8,19 +9,19 @@ import { levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { watermarkFor } from "@/lib/slides/watermark";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
-import { publishSlides, revokeSlidesLink } from "@/app/(admin)/slides/actions";
+import { publishSlides, revokeSlidesLink, saveSlidesLink } from "@/app/(admin)/slides/actions";
 import { PublishPanel } from "./publish-panel";
 import { AnalyticsPanel } from "./analytics-panel";
 import { TranslationsPanel } from "./translations-panel";
 import { loadDeckData } from "@/lib/slides/store";
-import { liveIsOutdated } from "@/lib/slides/live";
+import { signDeckImages } from "@/lib/slides/images";
+import { hasUnpublishedChanges } from "@/lib/slides/live";
 import { listVersions } from "@/lib/slides/versions";
 import { closedReason } from "@/lib/gate";
 import { outdatedLangs } from "@/lib/slides/translations";
 import { markOf, publishMark } from "@/lib/slides/draft";
 import { slidePlaceholders } from "@/lib/slides/placeholders";
 import { lockView } from "@/lib/pages/lock";
-import { parseTheme } from "@webdeck/deck";
 import { shareUrl } from "@/lib/urls";
 import { SlidesStudio } from "@/components/slides-studio";
 import { themeCss } from "@webdeck/deck/theme-css";
@@ -45,7 +46,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   const initialQuery = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
   const watermark = await watermarkFor(m.user, access);
 
-  const [data, messages, linked, versions, [pub], [dept], [owner], lock] = await Promise.all([
+  const [data, messages, linked, versions, [pub], [dept], [owner], lock, images] = await Promise.all([
     loadDeckData(deck.id),
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
@@ -54,6 +55,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
     lockView(deck, m.user.id),
+    signDeckImages(deck.id),
   ]);
 
   // Names for attachments of older messages whose file is no longer linked, and for editors of values.
@@ -79,7 +81,10 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   const [liveVersion] = canEdit && live
     ? await db.select({ markdown: deckVersions.markdown, html: deckVersions.html, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, live.versionId)).limit(1)
     : [];
-  const outdated = !!liveVersion && liveIsOutdated({ title: deck.title, theme: parseTheme(deck.theme), markdown: deck.markdown, data }, liveVersion);
+  const outdated = !!liveVersion && hasUnpublishedChanges(
+    { kind: "slides", title: deck.title, theme: deck.theme, customerName: deck.customerName, company: senderOf(m.org) ?? "Allpage", brand: m.org.brand, markdown: deck.markdown, data },
+    liveVersion,
+  );
   // a version kept beside the draft can be newer than the one the draft came from
   const current = versions.find((v) => v.id === deck.currentVersionId) ?? versions[0];
 
@@ -99,6 +104,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
         attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
       }))}
       files={files}
+      images={images}
       internal={canEdit ? await internalColumnsOf(deck.id) : {}}
       people={people}
       me={m.user.id}
@@ -113,7 +119,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       lock={lock}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} languages={outdatedLangs(translations, deck.markdown, live ? langPages.map((p) => p.lang) : [])} published={initialQuery.published}
-          actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
+          actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), save: saveSlidesLink.bind(null, deck.id), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
         analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={titled?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} pages={langPages} liveMarkdown={liveVersion?.markdown ?? null}
           msg={{ done: initialQuery.done, untranslated: initialQuery.untranslated, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,

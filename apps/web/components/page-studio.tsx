@@ -33,10 +33,11 @@ import { can } from "@/lib/slides/permissions-core";
 import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse } from "@/lib/slides/studio";
 import { watermarkBackground } from "@/lib/slides/sharing";
-import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
+import { publishButton, STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import { deletePage, restorePageVersion } from "@/app/(admin)/pages/actions";
 import { earlierVersions } from "@/app/(admin)/slides/actions";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 /** Where this studio's own turn is, in the order the server reports it. */
 type TurnPhase =
@@ -57,7 +58,8 @@ type PageStudioProps = {
   versions: VersionRow[];
   /** The version the link opens now; null when there is no link or it is closed. */
   liveVersion: number | null;
-  published: { url: string; version: number } | null;
+  /** `outdated`: the page changed since the link was published. */
+  published: { url: string; version: number; outdated: boolean } | null;
   /** What the person may be told about their balance; null while nothing is charged, and for a viewer. */
   money: Money | null;
   /** Who edits the page as the page loaded, and its current version. */
@@ -271,14 +273,15 @@ export function PageStudio(props: PageStudioProps) {
       setVersionId(r.value.versionId);
       setDialog(null);
       router.refresh();
-    } catch {
-      setRestoreError(msg("version.restore"));
+    } catch (e) {
+      setRestoreError(noAnswer(e, "step.unknown"));
     } finally {
       setRestoring(false);
     }
   };
 
   const kind = STUDIO_KINDS.page;
+  const publishLabel = t(publishButton("page", props.published));
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
   const moreItems = [
     { key: "share", label: t("分享"), narrow: true, onSelect: () => setDialog("share") },
@@ -295,8 +298,8 @@ export function PageStudio(props: PageStudioProps) {
       <ShareDialog deckId={deck.id} access={access} link={{ url: props.published?.url ?? null, expired: !!props.published && props.liveVersion === null, notNow, onPublish: () => setDialog("publish") }}
         open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {canEdit && (
-        <button type="button" disabled={notNow !== null} title={hasContent ? undefined : t("还没有内容。")} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
-          <Send size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
+        <button type="button" disabled={notNow !== null} title={hasContent ? undefined : t("还没有内容。")} aria-label={publishLabel} className={`${props.published?.outdated === false ? "btn-ghost" : "btn-primary"} h-9 gap-1.5 px-3`} onClick={() => setDialog("publish")}>
+          <Send size={16} /><span className="hidden sm:inline">{publishLabel}</span>
         </button>
       )}
     </>

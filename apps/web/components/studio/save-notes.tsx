@@ -4,6 +4,7 @@ import { useLang, useT } from "@/components/i18n";
 import { sentence } from "@/lib/i18n/errors";
 import { conflictText } from "@/lib/slides/merge-draft";
 import type { useDraft } from "./use-draft";
+import type { TypedNumber } from "./use-numbers";
 
 const NOTE = "note-warn flex flex-wrap items-center gap-x-3 gap-y-2";
 
@@ -26,35 +27,46 @@ export function SaveNotes({ draft, blocked }: {
     const { slides } = draft.conflict;
     return (
       <div role="alert" className={NOTE}>
-        <p className="basis-full">
+        {draft.unsure ? why : <p className="basis-full">
           {slides
             ? t("这份幻灯片已经在别处改过，第 {pages} 页两边都改了。你的修改还没有保存，要留哪一份？", { pages: slides.map((i) => i + 1).join(lang === "zh" ? "、" : ", ") })
             : t("这份幻灯片已经在别处改过，两边的页数或结构不一样，没法自动合在一起。你的修改还没有保存，要留哪一份？")}
-        </p>
+        </p>}
         <button type="button" disabled={draft.deciding} className="btn-ghost h-8 px-3" onClick={() => void draft.decide("mine")}>{t("用我的")}</button>
         <button type="button" disabled={draft.deciding} className="btn-ghost h-8 px-3" onClick={() => void draft.decide("theirs")}>{t("用最新的")}</button>
         <CopyButton text={conflictText(draft.markdown, draft.conflict)} label="复制我的文字" className="btn-ghost h-8 px-3" />
         <p className="basis-full text-xs text-muted">{t("没用上的那一份会存进「更多 → 版本」，以后还能找回来。")}</p>
         {unkept}
-        {why}
+        {!draft.unsure && why}
       </div>
     );
   }
   if (draft.state === "busy") return <div role="status" className={unkept ? NOTE : "note bg-background"}>{t("AI 正在写。你刚才的修改还没有保存，先留在这里，等 AI 写完再保存。")}{unkept}</div>;
   if (blocked) return (
     <div role="alert" className={NOTE}>
-      {t("刚才的修改还没有存上，所以这一步先停下了，免得漏掉它们。")}
+      {t(draft.unsure ? "不能确定刚才的修改有没有存上，所以这一步先停下了，免得漏掉它们。" : "刚才的修改还没有存上，所以这一步先停下了，免得漏掉它们。")}
       <button type="button" className="btn-ghost h-8 px-3" onClick={blocked.again}>{t("重新保存并继续")}</button>
       {unkept}
-      {why}
+      {!draft.unsure && why}
     </div>
   );
   return (
     <div role="alert" className={NOTE}>
-      {t("刚才的修改没有存上，还留在这个页面里。")}
-      <button type="button" className="btn-ghost h-8 px-3" onClick={() => void draft.save()}>{t("重试")}</button>
+      {draft.unsure ? why : t("刚才的修改没有存上，还留在这个页面里。")}
+      <button type="button" className="btn-ghost h-8 px-3" onClick={() => void draft.save()}>{t(draft.unsure ? "再保存一次" : "重试")}</button>
       {unkept}
-      {why}
+      {!draft.unsure && why}
+    </div>
+  );
+}
+
+/** Something needs the numbers saved, and this one is not. Its field in the data panel says why, and there the person decides. */
+export function NumberNote({ label, typed, onAgain }: { label: string; typed: TypedNumber; onAgain: () => void }) {
+  const t = useT();
+  return (
+    <div role="alert" className={NOTE}>
+      {t("「{name}」还没有存上，所以这一步先停下了。你填的「{text}」还留在「数据」里。", { name: label, text: typed.text })}
+      {typed.state === "error" && <button type="button" className="btn-ghost h-8 px-3" onClick={onAgain}>{t("重新保存并继续")}</button>}
     </div>
   );
 }

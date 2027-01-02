@@ -15,9 +15,9 @@ const withThis = (file: string, before: string, added: string) => { const code =
 
 test("a new way to put somebody else's text into the studio is refused, with what to use", async () => {
   for (const [file, code] of [
-    [STUDIO, withThis(STUDIO, "  const deleteSlide =", "  const translated = async () => { draft.ownEdit(await translate(markdown), { kind: \"whole\" }); };")],
-    [STUDIO, withThis(STUDIO, "  const deleteSlide =", "  const { ownEdit } = draft;")],
-    [STUDIO, withThis(STUDIO, "  const deleteSlide =", "  const polish = async () => editInPreview(await better(markdown), \"whole\");")],
+    [STUDIO, withThis(STUDIO, "  const deletePage =", "  const translated = async () => { draft.ownEdit(await translate(markdown), { kind: \"whole\" }); };")],
+    [STUDIO, withThis(STUDIO, "  const deletePage =", "  const { ownEdit } = draft;")],
+    [STUDIO, withThis(STUDIO, "  const deletePage =", "  const polish = async () => editInPreview(await better(markdown), \"whole\");")],
     [STUDIO, real(STUDIO).replace("draft.replaced(payload.markdown, payload.mark, \"ai\")", "draft.ownEdit(payload.markdown, { kind: \"whole\" })")],
     [HOOK, withThis(HOOK, "  const live =", "  const pushed = (text: string) => put(now.current.ownStep(text, { kind: \"whole\", at: 0 }));")],
     [HOOK, withThis(HOOK, "  const live =", "  const pushed = (next: UndoRecord) => setRecord(next);")],

@@ -2,12 +2,12 @@
 import { cookies } from "next/headers";
 import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, ilike, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { addDeck } from "@/lib/account-limits";
 import { whyNotStart } from "@/lib/charging";
 import { db, withTransaction } from "@/lib/db";
-import { deckPermissions, deckTranslations, deckValues, decks, departments, members, users } from "@/lib/db/schema";
+import { deckPermissions, deckTranslations, deckValues, deckVersions, decks, departments, members, users } from "@/lib/db/schema";
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
 import { loadDeckData, restoreVersion } from "@/lib/slides/store";
@@ -26,7 +26,7 @@ import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from
 import { translateMarkdown } from "@/lib/ai/translate";
 import { untranslatedQuery, type Untranslated } from "@/lib/slides/untranslated";
 import { aiConfigured, describeAiError } from "@/lib/ai/client";
-import { publishFromForm } from "@/lib/slides/publish-form";
+import { publishFromForm, saveLinkFromForm } from "@/lib/slides/publish-form";
 import { saveInfo } from "@/lib/slides/info-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { slidesInfoFields } from "@/lib/form-fields";
@@ -34,7 +34,7 @@ import { answerForm } from "@/lib/save-form";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { reportDefaults } from "@/lib/slides/new-report";
 import { getLang, today } from "@/lib/i18n/server";
-import { UserError } from "@/lib/errors";
+import { CommitUnknown, notSaved, UserError } from "@/lib/errors";
 import { deadline, TURN_BUDGET_MS } from "@/lib/time-budget";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
@@ -99,7 +99,7 @@ export async function startReport(space: string, input: { departmentId?: string 
   const made = await attempt(() => withTransaction((tx) => addDeck(tx, {
     orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
     lang: report?.lang ?? pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
-  }, { auto: input.auto === true })));
+  }, { auto: input.auto === true })).catch(notSaved(msg("project.create"))));
   if (!made.ok) return { error: made.error };
   await recordEdit(m.user.id, made.value.id);
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
@@ -135,29 +135,32 @@ export async function createReport(space: string, formData: FormData) {
  * A manual edit from the data panel. Saved at once to deck_values (no version; versions are made at the end
  * of each chat turn and on publish). Runs under a row lock so it cannot interleave with saving an AI turn. `was` is the
  * number the person typed over: when it is another by now, nothing is saved and `latest` shows it.
+ * The numbers that come back are read before the commit: a read that fails after it would hide that they are saved.
  */
-export async function updateValue(deckId: string, key: string, value: number | string, was: number | string): Promise<{ ok: true; value: DeckData } | { ok: false; error: Message; latest: DeckData }> {
+export async function updateValue(deckId: string, key: string, value: number | string, was: number | string): Promise<{ ok: true; value: DeckData } | { ok: false; error: Message; latest?: DeckData }> {
   const { m } = await slides(deckId, "edit");
   if (was === undefined) throw new Error("页面太旧，没有带上原来的数字");
   if (typeof value === "string" ? !value.trim() || value.length > 200 : !Number.isFinite(value)) throw new Error("数字无效");
-  const saved = await withTransaction(async (tx) => {
+  const done = await attempt(() => withTransaction(async (tx) => {
+    const now = async (saved: boolean) => ({ saved, data: await loadDeckData(deckId, tx) });
     await tx.select({ id: decks.id }).from(decks).where(eq(decks.id, deckId)).for("update");
     const rows = await tx.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deckId)).for("update");
     const before = Object.fromEntries(rows.map((r) => [r.key, r.data]));
     // a save whose answer got lost is sent again
-    if (before[key]?.value === value) return true;
-    if (before[key] && before[key].value !== was) return false;
+    if (before[key]?.value === value) return now(true);
+    if (before[key] && before[key].value !== was) return now(false);
     const after = applyManualEdit(before, key, value, m.user.id, new Date().toISOString());
     for (const [k, v] of Object.entries(after)) {
       if (JSON.stringify(v) === JSON.stringify(before[k])) continue;
       await tx.update(deckValues).set({ data: v }).where(and(eq(deckValues.deckId, deckId), eq(deckValues.key, k)));
     }
     await tx.update(decks).set({ updatedAt: new Date() }).where(eq(decks.id, deckId));
-    return true;
-  });
+    return now(true);
+  }).catch(notSaved(msg("save.failed"))));
+  if (!done.ok) return done;
+  const { saved, data } = done.value;
   if (saved) await recordEdit(m.user.id, deckId);
-  const now = await loadDeckData(deckId);
-  return saved ? { ok: true, value: now } : { ok: false, error: msg("value.changed"), latest: now };
+  return saved ? { ok: true, value: data } : { ok: false, error: msg("value.changed"), latest: data };
 }
 
 /**
@@ -201,7 +204,7 @@ export async function saveReportText(deckId: string, markdown: string, base: str
       if (newCover) await followOwnTitle(tx, fresh, coverTitle(markdown));
       if (keepReplaced && fresh.markdown.trim()) await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
       return true;
-    });
+    }).catch(notSaved(msg("project.info"), keepReplaced ? msg("save.unknown") : msg("form.unanswered")));
     if (written) {
       await recordEdit(m.user.id, deckId);
       return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
@@ -227,8 +230,11 @@ export async function keepReportText(deckId: string, markdown: string): Promise<
     await withTransaction(async (tx) => {
       const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
       if (!fresh) throw new UserError(msg("slides.missing"));
+      // a try whose answer got lost is made again
+      const [newest] = await tx.select({ markdown: deckVersions.markdown, note: deckVersions.note }).from(deckVersions).where(eq(deckVersions.deckId, deckId)).orderBy(desc(deckVersions.version)).limit(1);
+      if (newest?.note === "kept:mine" && newest.markdown === markdown) return;
       await keepVersion(fresh, m.org, markdown, m.user.id, "kept:mine", await loadDeckData(deckId, tx), tx);
-    });
+    }).catch(notSaved(msg("project.info"), msg("step.unknown")));
     return null;
   });
 }
@@ -275,6 +281,14 @@ export async function publishSlides(id: string, mark: string, timeZone: string, 
   });
 }
 
+/** Saves who can open the link and until when (可管理 only), without publishing. `timeZone` as in publishSlides. */
+export async function saveSlidesLink(id: string, timeZone: string, edits: Edits): Promise<FormSaved> {
+  return answerForm(async () => {
+    const { m, deck } = await slides(id, "manage");
+    return saveLinkFromForm(m, deck, edits, timeZone);
+  });
+}
+
 /** Turns the public link off (可管理 only). */
 export async function revokeSlidesLink(formData: FormData) {
   const id = String(formData.get("id"));
@@ -293,7 +307,7 @@ export async function restoreSlidesVersion(deckId: string, version: number, base
     const { m } = await slides(deckId, "edit");
     if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
-      const restored = await restoreVersion(deckId, m.org, m.user.id, version, base);
+      const restored = await restoreVersion(deckId, m.org, m.user.id, version, base).catch(notSaved(msg("version.restore"), msg("step.unknown")));
       if (!restored) throw new UserError(msg("version.missing"));
       revalidatePath(`/slides/${deckId}`);
       return { markdown: restored.markdown, mark: markOf(restored.markdown), data: restored.data, version: restored.version, before: restored.before };
@@ -314,13 +328,14 @@ export async function earlierVersions(deckId: string, before: number): Promise<V
 
 const languagesTab = (id: string, q: Record<string, string> = {}) => `/slides/${id}?${new URLSearchParams({ tab: "languages", ...q })}`;
 const languagesFailed = (id: string, e: Message, q?: Record<string, string>) => `${languagesTab(id, q)}&${errorQuery(e)}`;
-const translateFailed = (code: "translate.failed" | "translate.unfinished") => (e: unknown) => msg(code, { reason: describeAiError(e) });
+const translateFailed = (code: "translate.failed" | "translate.unfinished") => (e: unknown) => (e instanceof CommitUnknown ? e.said : msg(code, { reason: describeAiError(e) }));
 
 async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string, signal: AbortSignal): Promise<Untranslated> {
   const { markdown, provider, untranslated } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang, signal });
   const row = { markdown, sourceMarkdown: deck.markdown, sourceVersionId: SOURCE_KEPT, stale: false, provider, updatedAt: new Date() };
   await db.insert(deckTranslations).values({ deckId: deck.id, lang, ...row })
-    .onConflictDoUpdate({ target: [deckTranslations.deckId, deckTranslations.lang], set: row });
+    .onConflictDoUpdate({ target: [deckTranslations.deckId, deckTranslations.lang], set: row })
+    .catch((e) => { throw new CommitUnknown(e, msg("step.unknown")); });
   return { lang, texts: untranslated };
 }
 
@@ -374,7 +389,7 @@ export async function republishSlidesLanguages(formData: FormData) {
 export async function deleteReport(deckId: string): Promise<ActionResult<null>> {
   const result = await attempt(async () => {
     const { m } = await slides(deckId, "manage");
-    await deleteSpaceDeck(m.org.id, deckId);
+    await deleteSpaceDeck(m.org.id, deckId).catch(notSaved(msg("project.delete"), msg("step.unknown")));
     return null;
   });
   if (result.ok) {

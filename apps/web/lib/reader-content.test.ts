@@ -152,6 +152,7 @@ test("only these files render for the studio or read stored pages; anything else
     "app/(admin)/pages/actions.ts", "app/(studio)/pages/[id]/answers-panel.tsx", // free pages
     "app/(studio)/slides/[id]/page.tsx", // compared with the draft, never sent
     "app/api/pages/doc/[token]/route.ts", // free pages; serveDoc cleans a reader's copy
+    "lib/projects-query.ts", // compared with the draft, never sent
     "lib/publish.ts",
     "lib/slides/publishing.ts", "lib/slides/store.ts", // compared, never sent
     "lib/slides/versions.ts", // the database looks for the publish mark; no page leaves it

@@ -21,12 +21,26 @@ import type { SourceFile } from "./sources";
 import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
 import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
-import { completedTurns } from "./turn";
+import { completedTurns, reportSlides } from "./turn";
 import { TurnAborted } from "@/lib/pages/lock";
-import { msg, type Message } from "@/lib/i18n/errors";
+import { resolveImages } from "@/lib/pages/images";
+import { findSlots, stripFileSlots } from "@/lib/pages/slots";
+import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
 const HISTORY_TURNS = 10;
 export { MAX_MESSAGE } from "@/lib/message-limit";
+
+function slideImageNote(failed: number, errors: Message[], lang: Lang): string {
+  const reasons = [...new Set(errors.map((e) => sentence(lang, e)))];
+  if (lang === "zh") {
+    return reasons.length
+      ? `${failed} 张照片没有放上（${reasons.join("；")}）。`
+      : `${failed} 张照片没有放上。`;
+  }
+  return reasons.length
+    ? `${failed} photo${failed === 1 ? "" : "s"} could not be placed (${reasons.join("; ")}).`
+    : `${failed} photo${failed === 1 ? "" : "s"} could not be placed.`;
+}
 
 export type TurnEvent = Exclude<ReportEvent, { type: "error" | "lang" | "replyLang" }>
   /** The model started writing a part; a slide's index is its place in the turn, as on the slide event. */
@@ -42,8 +56,8 @@ export type TurnOutcome =
   | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
-export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; cards: typeof loadApprovedCards };
-const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, whyNotStart, charge: chargeTurn, cards: loadApprovedCards };
+export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; cards: typeof loadApprovedCards; resolveImages?: typeof resolveImages };
+const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, whyNotStart, charge: chargeTurn, cards: loadApprovedCards, resolveImages };
 
 /**
  * Writes one turn: picks the reviewed product cards the instruction is about, streams the model, checks and saves
@@ -80,7 +94,8 @@ export async function runTurn(o: {
     return io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, turn: turnId, ...extra }, ...run }); // kind-audit:ok
   };
   const draft = newDraft();
-  const markdown = slideIndex === null ? deck.markdown : o.slides[slideIndex];
+  const markdown = deck.markdown;
+  const existingCount = reportSlides(markdown).length;
   const earlier = o.stored.filter((s) => s.role === "user").map((s) => s.content);
   const said = [...earlier, message];
   let knowledge = NO_CARDS;
@@ -102,8 +117,19 @@ export async function runTurn(o: {
         if (ev.type === "lang") { draft.lang ??= langCode(ev.code); continue; }
         if (ev.type === "replyLang") { draft.replyLang = langCode(ev.code) ?? draft.replyLang; continue; }
         if (ev.type === "data") { draft.values.push(...ev.values); draft.charts.push(...ev.charts); draft.rejected.push(...ev.rejected); o.onEvent?.(ev); }
-        // the parser counts from 0 in every call; the slide's place is its place in the turn
-        else if (ev.type === "slide") { o.onEvent?.({ ...ev, index: (slideIndex ?? 0) + draft.slides.length }); draft.slides.push(ev.markdown); }
+        else if (ev.type === "slide") {
+          if (ev.replace !== undefined) {
+            if (draft.slides.length > 0) return { reason: msg("ai.badData"), detail: '不要在同一轮里混用 <slide> 和 <slide replace="N">' };
+            if (ev.replace < 0 || ev.replace >= o.slides.length) return { reason: msg("slide.gone"), detail: `没有第 ${ev.replace + 1} 页` };
+            draft.replacements.push({ index: ev.replace, markdown: ev.markdown });
+            o.onEvent?.({ ...ev, index: ev.replace });
+          } else {
+            if (draft.replacements.length > 0) return { reason: msg("ai.badData"), detail: '不要在同一轮里混用 <slide> 和 <slide replace="N">' };
+            // the parser counts from 0 in every call; the slide's place is its place in the turn
+            o.onEvent?.({ ...ev, index: draft.slides.length });
+            draft.slides.push(ev.markdown);
+          }
+        }
         else { draft.reply = ev.text; replied = true; o.onEvent?.(ev); }
       }
       return null;
@@ -122,10 +148,11 @@ export async function runTurn(o: {
           chars += part.length;
           const refused = take(parser.push(part));
           const open = parser.open;
-          const now = open && `${open} ${draft.slides.length}`;
+          const writtenCount = draft.slides.length + draft.replacements.length;
+          const now = open && `${open} ${writtenCount}`;
           if (now !== writing) {
             writing = now;
-            if (open === "slide") o.onEvent?.({ type: "writing", part: "slide", index: (slideIndex ?? 0) + draft.slides.length });
+            if (open === "slide") o.onEvent?.({ type: "writing", part: "slide", index: parser.openReplace ?? writtenCount });
             else if (open) o.onEvent?.({ type: "writing", part: open });
           }
           if (refused === null) continue;
@@ -145,6 +172,23 @@ export async function runTurn(o: {
     }
     if (signal.aborted) end = { kind: "aborted" };
     end ??= { kind: "failed", message: msg("ai.interrupted") };
+    // On a multi-slide deck, whole-deck <slide> output must carry <lang> (targeted edits use
+    // <slide replace="N"> without <lang>). Unnumbered <slide> without <lang> cannot be told from
+    // forgotten replace="N"; reject and retry rather than wiping untouched slides.
+    if (end.kind === "complete" && draft.replacements.length === 0 && draft.slides.length > 0 && existingCount > 1 && draft.lang === null) {
+      const count = draft.slides.length;
+      draft.slides.length = 0;
+      draft.values.length = 0;
+      draft.charts.length = 0;
+      draft.rejected.length = 0;
+      draft.reply = "";
+      draft.lang = null;
+      end = {
+        kind: "rejected",
+        reason: msg("ai.badData"),
+        detail: `当前文稿有 ${existingCount} 页，输出了 ${count} 个不带页号的 <slide> 且缺少 <lang>。若只修改其中几页，请使用 <slide replace="N">（N 从 1 开始）且不写 <lang>；若要改写整份（含增删、调序或合并为 1 页），请在开头写 <lang>…</lang> 并按顺序输出全部页面。`,
+      };
+    }
     await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
       usage, durationMs: Date.now() - started,
       status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : end.kind === "aborted" && signal.reason?.name === "TimeoutError" ? msg("timeout") : endReason(end),
@@ -176,7 +220,8 @@ export async function runTurn(o: {
     } while (repair);
     if (signal.aborted || last.kind === "aborted") return { status: "aborted" };
     if (last.kind !== "complete") return { status: "failed", message: endReason(last) };
-    const asked = !draft.slides.some((s) => s.trim()) && !draft.values.length && !draft.charts.length ? draft.reply : "";
+    const hasSlides = draft.slides.some((s) => s.trim()) || draft.replacements.some((r) => r.markdown.trim());
+    const asked = !hasSlides && !draft.values.length && !draft.charts.length ? draft.reply : "";
     if (asked && !o.mayAsk) {
       const reason = msg("ai.asked", { reply: asked });
       await log({ stage: "save" }, { durationMs: 0, status: "failed", error: reason });
@@ -193,9 +238,52 @@ export async function runTurn(o: {
         await io.reply({ deckId: deck.id, slideIndex, reply: asked, userId, lockToken: o.lockToken });
         return { status: "replied", reply: asked };
       }
+      let slides = draft.slides;
+      let replacements = draft.replacements;
+      const targetTexts = replacements.length ? replacements.map((r) => r.markdown) : slides;
+      if (targetTexts.some((s) => findSlots(s).some((slot) => slot.kind === "file"))) {
+        let sep = "\n<!-- wd-slide-sep -->\n";
+        while (targetTexts.some((s) => s.includes(sep))) sep = `\n<!-- wd-slide-sep-${Math.random().toString(36).slice(2)} -->\n`;
+        const imageErrors: Message[] = [];
+        const resolved = await (io.resolveImages ?? resolveImages)({
+          deck: { id: deck.id, orgId: org.id }, userId, turnId,
+          html: targetTexts.join(sep), files: new Set(o.sources.map((s) => s.id)), generate: false, signal,
+          onError: (reason) => imageErrors.push(reason),
+        });
+        if (signal.aborted) return { status: "aborted" };
+        let resolvedTexts = resolved.html.split(sep);
+        if (resolved.failed > 0) {
+          resolvedTexts = resolvedTexts.map(stripFileSlots);
+          const note = slideImageNote(resolved.failed, imageErrors, noticeLang);
+          const prev = replacements.length
+            ? replacements.map((r) => o.slides[r.index] ?? "")
+            : slideIndex === null ? o.slides : [o.slides[slideIndex] ?? ""];
+          const unchanged = prev.length > 0 && resolvedTexts.length === prev.length
+            && resolvedTexts.every((s, i) => s.trim() === (prev[i] ?? "").trim())
+            && !draft.values.length && !draft.charts.length;
+          if (unchanged) {
+            o.onEvent?.({ type: "reply", text: note });
+            await io.reply({ deckId: deck.id, slideIndex, reply: note, userId, lockToken: o.lockToken });
+            return { status: "replied", reply: note };
+          }
+          draft.reply = [note, draft.reply].filter(Boolean).join("\n\n");
+          o.onEvent?.({ type: "reply", text: draft.reply });
+        }
+        if (replacements.length) {
+          replacements = replacements.map((r, i) => ({ ...r, markdown: resolvedTexts[i] ?? r.markdown }));
+        } else {
+          slides = resolvedTexts;
+        }
+      }
       let receipt: Receipt | null = null;
-      const work = { ...readOf(o.sources), wrote: wordsIn(slidesText(draft.slides.join("\n\n---\n\n"))).length };
-      const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, noticeLang, rejected: draft.rejected,
+      const wroteSlides = replacements.length ? replacements.map((r) => r.markdown) : slides;
+      const work = { ...readOf(o.sources), wrote: wordsIn(slidesText(wroteSlides.join("\n\n---\n\n"))).length };
+      const saved = await io.save({
+        deck, org, userId, instruction: message,
+        slideIndex: replacements.length ? slideIndex : null,
+        slides,
+        ...(replacements.length ? { replacements } : {}),
+        values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, noticeLang, rejected: draft.rejected,
         userText: said.join("\n"), lockToken: o.lockToken,
         pay: async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "slides", cost, work }); },
       });

@@ -7,6 +7,7 @@ import { dataForAi } from "@/lib/slides/removed";
 import type { SourceFile } from "@/lib/slides/sources";
 import { INTERNAL_RULE, sourcesText } from "@/lib/slides/source-text";
 import { cardFacts, cardsText, type CardSelection } from "@/lib/knowledge/cards";
+import { reportSlides } from "@/lib/slides/turn";
 import { MOCK, streamText, type StreamEnd } from "./client";
 import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 import { COPY_RULES } from "./style-rules";
@@ -46,6 +47,11 @@ Numbers
 - Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons, and do not add steps, warnings or advice that neither the sources nor the employee gave.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
 
+Images
+- Never write an image URL or data: URL in a slide.
+- Every uploaded photo appears in the source files as <file id="FILE_ID" name="…" image="yes">. To place it on a slide, write <img data-wd-file="FILE_ID" alt="brief description"> on its own line, using the exact FILE_ID from that <file> tag.
+- Never invent a FILE_ID; use only IDs of <file … image="yes"> entries from the source files. When revising slides, keep any existing <img data-wd-img="…"> tag and its data-wd-img attribute unless the instruction asks to remove or replace it.
+
 Voice
 - Write like an experienced export manager writing to a buyer they respect.
 - Every claim you make yourself carries its fact: a number, a certificate, a named customer, a date. If you have no fact, cut the claim or write a [[TODO: …]] placeholder.
@@ -73,7 +79,10 @@ When the instruction is only asking a question about the existing content or sou
 
 <reply-lang> names the language you write the <reply> in, which may differ from <lang>. Always write it, right before <reply>, also when you change one slide. It changes nothing in the slides, and <reply> does not mention it.
 
-Emit <lang> first, then <data>, then the slides in order, then <reply-lang> and <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it. When you revise a page and output all its slides, copy every slide the instruction does not ask to change exactly as it is, word for word and in its own language.`;
+Emit <lang> first, then <data>, then the slides in order, then <reply-lang> and <reply>. Valid JSON in <data>, with only the values and charts that are new or changed.
+- When revising one or more existing slides without adding, deleting or reordering slides, emit ONLY the changed slides using <slide replace="N">…</slide> (where N is the 1-based slide number in the current deck) and leave <lang> out. Untouched slides are kept automatically and must not be output.
+- When creating a new deck, adding/deleting/reordering slides, or rewriting the whole deck, emit all slides in order using <slide>…</slide>, copying every untouched slide word for word in its own language.
+- Never mix <slide replace="N"> and <slide> in the same answer.`;
 
 /** The system prompt for a department's report. */
 export const REPORT_SYSTEM = REPORT_STYLE + RULES;
@@ -118,10 +127,13 @@ const dataText = (values: DeckValue[], charts: DeckChart[]) => {
 };
 
 export function reportUserMessage(o: Omit<ReportStreamOpts, "signal">) {
-  const scope = o.slideIndex === null
-    ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides, unless the instruction only asks a question or is unclear — then output only <reply-lang> and <reply>):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
-    : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it, unless the instruction only asks a question or is unclear (then output only <reply-lang> and <reply>).`;
   const name = o.page ? "page" : "report";
+  const viewing = o.slideIndex !== null
+    ? `\nThe user is currently viewing slide ${o.slideIndex + 1} (context only, not a restriction — if the instruction asks to edit another slide, edit multiple slides, add/delete/reorder slides, or revise the whole ${name}, do so).`
+    : "";
+  const scope = o.markdown.trim()
+    ? `Current ${name} Markdown (slides are 1-based in order; unless the instruction only asks a question or is unclear — then output only <reply-lang> and <reply> — either output only the changed existing slides with <slide replace="N">…</slide>, or output all slides with <slide>…</slide> when adding, deleting, reordering, or rewriting the whole ${name}):${viewing}\n<report>\n${o.markdown}\n</report>`
+    : "There is no report yet: write all slides.";
   const label = o.page ? "Page language" : "Report language";
   const language = o.markdown.trim() ? `${label}: the language the current ${name} is written in, whatever language the instruction is in. Tables, names and technical terms in another language do not count. Only an instruction that asks for a translation or names another language changes it`
     : !o.page ? `Report language: ${o.lang}`
@@ -151,14 +163,18 @@ export function reportMessages(o: Omit<ReportStreamOpts, "signal">): { role: "us
   }
   const lang = r.lang ? `<lang>${r.lang}</lang>\n` : "";
   const data = r.values.length || r.charts.length ? `<data>${dataText(r.values, r.charts)}</data>\n` : "";
-  const last = r.slides.at(-1)?.split("\n") ?? [];
+  const items = r.replacements?.length
+    ? r.replacements.map((x) => `<slide replace="${x.index + 1}">\n${x.markdown}\n</slide>`)
+    : r.slides.map((s) => `<slide>\n${s}\n</slide>`);
+  const lastText = r.replacements?.length ? r.replacements.at(-1)?.markdown : r.slides.at(-1);
+  const last = lastText?.split("\n") ?? [];
   const begins = last.find((l) => l.startsWith("#")) ?? last[0];
-  const n = r.slides.length;
+  const n = items.length;
   const saved = [`${n} slide${n === 1 ? "" : "s"}${begins ? `, the last one beginning "${begins}"` : ""}`, ...(data ? ["the values and charts in <data>"] : [])].join(", and ");
   return [
     ...o.history,
     { role: "user", content: request },
-    { role: "assistant", content: lang + data + r.slides.map((s) => `<slide>\n${s}\n</slide>`).join("\n") },
+    { role: "assistant", content: lang + data + items.join("\n") },
     { role: "user", content: `Your answer stopped before it was finished: ${problem(r)}.
 What is shown above as your answer is exactly what has been saved, and it must not be written again or changed: ${saved}.
 Write only what is missing, in the same format: the <slide>s not yet written, in order, then <reply-lang> and <reply> describing the whole result. Start with a <data> block only for values and charts that the slides use and that are not defined above; otherwise leave <data> out. If no slide is missing, write only <reply-lang> and <reply>.` },
@@ -225,9 +241,30 @@ const MOCK_SLIDE_AMBIGUOUS = /是不是|有点|太小|太大|太长|太短|太�
 const MOCK_SLIDE_QUESTION = /[?？]|有多少|几个|几页|几道|是什么|写了什么|有没有|哪些|为什么|怎么|多少|\b(?:how many|what (?:is|are|does)|which|does it|is there|are there|why|where|who)\b/i;
 const MOCK_SLIDE_SHORT_NO = /^(?:不用|不用了|先不改|不改了|算了|不要|不了|没关系|no|no thanks|nope|never mind|leave it|keep it)[!！。.,~～\s]*$/i;
 
+const MOCK_SLIDE_ADD = /加一页|加页|新增一页|插入一页|加个.*页|\b(?:add|insert)\s+(?:a\s+)?(?:new\s+)?slide\b/i;
+
+function mockAddSlide(markdown: string, instruction: string, en: boolean): string[] {
+  const existing = reportSlides(markdown);
+  const newSlide = en ? `## New Slide\n\n- ${instruction}` : `## 新增页面\n\n- ${instruction}`;
+  const beforeMatch = /(?:在|before\s+)([^\s，,。前]+?)(?:前面|前|\s|$)/i.exec(instruction);
+  const needle = beforeMatch?.[1]?.trim();
+  const at = needle ? existing.findIndex((s) => s.includes(needle)) : -1;
+  const next = [...existing];
+  if (at >= 0) next.splice(at, 0, newSlide);
+  else next.push(newSlide);
+  return next;
+}
+
 async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   // Cite the first attached spreadsheet, so a matching local sample file verifies like real output.
   const sheetFile = o.sources.find((f) => f.sheets?.length);
+  const imgFile = o.sources.find((f) => f.kind === "image");
+  const imgTag = imgFile ? `\n\n<img data-wd-file="${imgFile.id.replace(/"/g, "&quot;")}" alt="${(imgFile.name ?? "photo").replace(/"/g, "&quot;")}">` : "";
+  const withImg = (slideMd: string) => {
+    if (!imgTag) return slideMd;
+    const notesAt = slideMd.search(/\r?\n\?\?\?(?:\r?\n|$)/);
+    return notesAt >= 0 ? `${slideMd.slice(0, notesAt)}${imgTag}${slideMd.slice(notesAt)}` : `${slideMd}${imgTag}`;
+  };
   const fromCard = mockCard(o);
   const written = JSON.stringify({ ...MOCK_DATA, values: [...MOCK_DATA.values, ...fromCard.values] });
   const data = sheetFile ? written.replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : written;
@@ -235,6 +272,7 @@ async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   const en = o.reply.uiLang === "en" || (!/[\u4e00-\u9fff]/.test(o.instruction) && /[a-z]/i.test(o.instruction));
   const reply = (zh: string, english: string) => `<reply-lang>${en ? "en" : "zh-CN"}</reply-lang>\n<reply>${en ? english : zh}</reply>`;
   const hasDeck = Boolean(o.markdown.trim());
+  const existing = hasDeck ? reportSlides(o.markdown) : [];
   const lastAssistant = o.history.at(-1)?.role === "assistant" ? o.history.at(-1)!.content : "";
   const declinedFollowUp = hasDeck && /[?？]/.test(lastAssistant) && MOCK_SLIDE_SHORT_NO.test(o.instruction.trim());
   const onlyQuestionOrUnclear = hasDeck && !MOCK_SLIDE_EDIT_VERB.test(o.instruction) && (MOCK_SLIDE_AMBIGUOUS.test(o.instruction) || MOCK_SLIDE_QUESTION.test(o.instruction));
@@ -246,8 +284,10 @@ async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
       ? (MOCK_SLIDE_AMBIGUOUS.test(o.instruction)
         ? reply("目前使用的是默认排版，需要我帮你修改这页幻灯片吗？", "It currently uses the default layout. Would you like me to update the slide?")
         : reply("当前幻灯片包含封面和正文内容，没有修改任何页面。", "The deck currently has its existing slides, and no changes were made."))
-      : o.slideIndex === null
-        ? `<lang>zh-CN</lang>\n<data>${data}</data>\n${[...MOCK_SLIDES, ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n${reply(`已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。`, `The first draft is ready: conclusion, revenue, customers, risks and next steps. The reason for the lost customers and the top three customers' share are marked to be filled in; the revenue figures come from ${cited}.`)}`
-        : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n${reply(`已按要求改了第 ${o.slideIndex + 1} 页。`, `Slide ${o.slideIndex + 1} is changed as you asked.`)}`;
+      : hasDeck && MOCK_SLIDE_ADD.test(o.instruction)
+        ? `<lang>${en ? "en" : "zh-CN"}</lang>\n<data>${JSON.stringify({ values: [], charts: [] })}</data>\n${mockAddSlide(o.markdown, o.instruction, en).map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n${reply("已按要求新增一页。", "Added the new slide as you asked.")}`
+        : hasDeck && o.slideIndex !== null && existing[o.slideIndex] !== undefined
+          ? `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide replace="${o.slideIndex + 1}">\n${withImg(existing[o.slideIndex])}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n${reply(`已按要求改了第 ${o.slideIndex + 1} 页。`, `Slide ${o.slideIndex + 1} is changed as you asked.`)}`
+          : `<lang>zh-CN</lang>\n<data>${data}</data>\n${[...MOCK_SLIDES.map((s, i) => (i === 0 ? withImg(s) : s)), ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n${reply(`已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。`, `The first draft is ready: conclusion, revenue, customers, risks and next steps. The reason for the lost customers and the top three customers' share are marked to be filled in; the revenue figures come from ${cited}.`)}`;
   for (let i = 0; i < text.length; i += MOCK_CHUNK) yield text.slice(i, i + MOCK_CHUNK);
 }

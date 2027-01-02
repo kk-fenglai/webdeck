@@ -7,7 +7,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { glossary, knowledgeFiles, members, productCards, type CardField, type CardSource } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin, type Membership } from "@/lib/tenant";
-import { describeFailure, UserError } from "@/lib/errors";
+import { describeFailure, logFailure, UserError, writeRefused } from "@/lib/errors";
 import type { Edits, Fields, FormSaved } from "@/lib/form-edits";
 import { cardFields, termFields } from "@/lib/form-fields";
 import { saveForm, toWrite } from "@/lib/save-form";
@@ -25,14 +25,21 @@ export async function importUrl(space: string, formData: FormData) {
   const m = await requireSpace(space);
   const url = String(formData.get("url") ?? "").trim();
   if (!/^https?:\/\//.test(url)) redirect(`/knowledge?${errorQuery(msg("url.scheme"))}`);
-  let row: { id: string } | null = null; // eslint-disable-line prefer-const
+  let fetched: Awaited<ReturnType<typeof fetchUrlPages>>;
   try {
-    const { title, pages } = await fetchUrlPages(url);
-    [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: title.slice(0, 120) || url, kind: "url", sourceUrl: url, size: pages.reduce((s, p) => s + p.text.length, 0), pages, pageCount: pages.length, uploadedBy: m.user.id }).returning();
+    fetched = await fetchUrlPages(url);
   } catch (e) {
     redirect(`/knowledge?${errorQuery(msg("url.failed", { reason: describeFailure(e, msg("read.internal"), { stage: "import url" }) }))}`);
   }
-  after(() => extractNewFile(m.org.id, row!.id, requestedAt));
+  const { title, pages } = fetched;
+  let row: { id: string };
+  try {
+    [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: title.slice(0, 120) || url, kind: "url", sourceUrl: url, size: pages.reduce((s, p) => s + p.text.length, 0), pages, pageCount: pages.length, uploadedBy: m.user.id }).returning();
+  } catch (e) {
+    logFailure("failed", e, { stage: "import url" });
+    redirect(`/knowledge?${errorQuery(writeRefused(e) ? msg("save.failed") : msg("step.unknown"))}`);
+  }
+  after(() => extractNewFile(m.org.id, row.id, requestedAt));
   revalidatePath("/knowledge");
   redirect("/knowledge");
 }

@@ -222,10 +222,10 @@ const OWN_STEPS = {
   UndoRecord: { [DRAFT_HOOK]: null, "lib/slides/undo-record.ts": null },
   setRecord: { [DRAFT_HOOK]: ["put"] },
   ownStep: { [DRAFT_HOOK]: ["ownEdit"], "lib/slides/undo-record.ts": null },
-  ownEdit: { [DRAFT_HOOK]: null, "components/slides-studio.tsx": ["intoSlides", "deleteSlide", "editInPreview"] },
+  ownEdit: { [DRAFT_HOOK]: null, "components/slides-studio.tsx": ["intoSlides", "movePage", "deletePage", "addPage", "editInPreview"] },
   editInPreview: { "components/slides-studio.tsx": ["onSource"] },
   intoSlides: { "components/slides-studio.tsx": ["editSlide", "composed", "putInBox"] },
-  putInBox: { "components/slides-studio.tsx": ["pasteInBox", "addSlide"] },
+  putInBox: { "components/slides-studio.tsx": ["pasteInBox"] },
 };
 
 const oneUndoRecord = {
@@ -319,8 +319,8 @@ const datesInViewersZone = {
 const oneWayOut = {
   name: "webdeck/one-way-out",
   files: oneLog.files,
-  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests, lib/test-stripe.ts Stripe, lib/connect/test-app.ts the internet, lib/db/real-postgres.ts makes their database
-  ignores: ["lib/test-turns.ts", "lib/test-stripe.ts", "lib/connect/test-app.ts", "lib/db/real-postgres.ts", "scripts/**", "**/*.test.ts"],
+  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests, lib/test-stripe.ts Stripe, lib/connect/test-app.ts the internet, lib/db/test-db.ts the database server, lib/db/real-postgres.ts makes their database
+  ignores: ["lib/test-turns.ts", "lib/test-stripe.ts", "lib/connect/test-app.ts", "lib/db/test-db.ts", "lib/db/real-postgres.ts", "scripts/**", "**/*.test.ts"],
   plugins: { webdeck: { rules: { "time-limits": timeLimits } } },
   rules: { "webdeck/time-limits": "error" },
 };

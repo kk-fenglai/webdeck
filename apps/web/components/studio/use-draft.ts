@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { keepReportText, saveReportText, type SavedDraft } from "@/app/(admin)/slides/actions";
-import { msg, type Message } from "@/lib/i18n/errors";
+import { keepReportText, saveReportText, type SavedDraft, type TextSaved } from "@/app/(admin)/slides/actions";
+import { isUnsure, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 import { carryOwn } from "@/lib/slides/carry";
 import { editOver, madeFrom, mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
 import type { Typed } from "@/lib/slides/text-box";
@@ -30,6 +31,8 @@ export function useDraft(o: {
   onBusy: () => void;
   /** A text that was not used is now in the version list. `instead`: the words that took the place of this person's, and where. */
   onKept: (instead: { source: string; slide: number; offset: number } | null) => void;
+  /** Called when a server draft merged into the local text (on refresh, auto-save, or conflict resolution). */
+  onMerged?: (before: string, after: string) => void;
   /** Whether something is typed that is not in the text yet. */
   loose: (text: string) => boolean;
 }) {
@@ -85,6 +88,7 @@ export function useDraft(o: {
   };
   /** From here on the text contains `draft`, and shows `text`; what differs is still to be saved. */
   const showOver = (draft: SavedDraft, text: string) => {
+    const before = now.current.text;
     server.current = draft;
     sent.current = [];
     unsaved.current = text === draft.markdown ? null : text;
@@ -93,6 +97,7 @@ export function useDraft(o: {
     arrive(text, "other");
     setState(unsaved.current === null ? "saved" : "pending");
     remember();
+    if (text !== before) told.current.onMerged?.(before, text);
   };
 
   /** Takes in the server's draft. False when only the person can say how. */
@@ -110,6 +115,7 @@ export function useDraft(o: {
       return true;
     }
     ask({ ...r.conflict, theirs: draft });
+    setError(null);
     setState("conflict");
     remember();
     return false;
@@ -147,11 +153,11 @@ export function useDraft(o: {
         const next = unsaved.current;
         sent.current = [...sent.current.filter((s) => s !== next), next].slice(-3);
         remember();
-        const r = await saveReportText(deckId, next, server.current.mark).catch(() => null);
-        if (r?.ok) {
+        const r = await saveReportText(deckId, next, server.current.mark).catch((e): TextSaved => ({ ok: false, error: noAnswer(e, "form.unanswered") }));
+        if (r.ok) {
           accepted(r.value);
           if (!all) return;
-        } else if (r?.latest) {
+        } else if (r.latest) {
           if (!takeIn(r.latest)) return;
         } else {
           refused(r);
@@ -199,13 +205,13 @@ export function useDraft(o: {
       if (!("merged" in r)) return false;
       let draft = theirs;
       if (side === "theirs") {
-        const done = await keepReportText(deckId, mine).catch(() => null);
-        if (!done?.ok) { refused({ error: done?.error ?? msg("project.info") }); return false; }
+        const done = await keepReportText(deckId, mine).catch((e) => ({ ok: false as const, error: noAnswer(e, "step.unknown") }));
+        if (!done.ok) { refused(done); return false; }
       } else {
-        const done = await saveReportText(deckId, r.merged, theirs.mark, { keepReplaced: true }).catch(() => null);
-        if (!done?.ok) {
-          if (done?.latest) return takeIn(done.latest);
-          refused(done ?? { error: msg("project.info") });
+        const done = await saveReportText(deckId, r.merged, theirs.mark, { keepReplaced: true }).catch((e): TextSaved => ({ ok: false, error: noAnswer(e, "save.unknown") }));
+        if (!done.ok) {
+          if (done.latest) return takeIn(done.latest);
+          refused(done);
           return false;
         }
         draft = done.value;
@@ -248,6 +254,8 @@ export function useDraft(o: {
 
   return {
     markdown: record.text, state, error, conflict, deciding, unkept, ownEdit, move, decide,
+    /** Nobody knows whether the text was saved, so nothing on the screen may say that it was not. */
+    unsure: isUnsure(error),
     /** The person left the text box. */
     leftBox: () => put(now.current.left()),
     /** Why there is nothing to undo or redo; null when there is. */
@@ -255,14 +263,17 @@ export function useDraft(o: {
     save: () => flush(),
     /** Resolves to whether the server has everything typed here. */
     saved: () => flush(true).then(() => unsaved.current === null),
+    /** Resolves when no save is on its way any more. */
+    underWay: () => saving.current,
     hasUnsaved: () => unsaved.current !== null,
     mark: () => server.current.mark,
     changedAt: () => server.current.changedAt,
-    /** The page was read from the server again. An answer older than what is known here changes nothing; returns whether it was newer. */
-    arrived: (draft: SavedDraft): boolean => {
-      if (draft.changedAt <= server.current.changedAt) return false;
-      if (takeIn(draft) && unsaved.current !== null) void flush();
-      return true;
+    /** The page was read from the server again. An answer older than what is known here changes nothing; returns the resulting draft and whether it merged in (false when a conflict left the shown text unchanged). */
+    arrived: (draft: SavedDraft): { markdown: string; merged: boolean } | null => {
+      if (draft.changedAt <= server.current.changedAt) return null;
+      const merged = takeIn(draft);
+      if (merged && unsaved.current !== null) void flush();
+      return { markdown: now.current.text, merged };
     },
     /** The server replaced the draft at this studio's own request: an AI turn, an earlier version. */
     replaced: (text: string, mark: string, by: By) => {

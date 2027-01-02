@@ -321,7 +321,7 @@ export const nowSql = sql`now()`;
 
 // ---------- Knowledge base (M3) ----------
 export type FileKind = "pdf" | "xlsx" | "csv" | "pptx" | "docx" | "url" | "image" | "text";
-export type PageText = { page: number; text: string; label?: string };
+export type PageText = { page: number; text: string; label?: string; merges?: string[] };
 
 export const knowledgeFiles = pgTable("knowledge_files", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),

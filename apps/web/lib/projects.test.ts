@@ -34,6 +34,31 @@ test("subtitle: filed work shows department, period and submission; the rest sho
   assert.equal(projectSubtitle(r2, t), "研发部 · 2026-11 · 草稿");
 });
 test("subtitle in English", () => assert.equal(projectSubtitle(s1, makeT("en")), "Published · 5 opens"));
+test("subtitle distinguishes unpublished changes and revoked links for both slides and free pages", () => {
+  const zh = makeT("zh"), en = makeT("en");
+  for (const kind of ["slides", "page"] as const) {
+    const outdated = card({ id: `o-${kind}`, kind, published: true, outdated: true, opens: 2 } as ProjectCard);
+    const revoked = card({ id: `v-${kind}`, kind, published: false, revoked: true, opens: 4 } as ProjectCard);
+    assert.equal(projectSubtitle(outdated, zh), "有改动没发布 · 打开 2 次");
+    assert.equal(projectSubtitle(outdated, en), "Unpublished changes · 2 opens");
+    assert.equal(projectSubtitle(revoked, zh), "已撤回");
+    assert.equal(projectSubtitle(revoked, en), "Revoked");
+  }
+});
+test("subtitle for department-assigned projects reflects published, outdated and revoked link status instead of Draft", () => {
+  const zh = makeT("zh"), en = makeT("en");
+  for (const kind of ["slides", "page"] as const) {
+    const pub = card({ id: `dp-${kind}`, kind, departmentId: "sales", department: "销售部", published: true, opens: 3 });
+    const outdated = card({ id: `do-${kind}`, kind, departmentId: "sales", department: "销售部", published: true, outdated: true, opens: 3 });
+    const revoked = card({ id: `dv-${kind}`, kind, departmentId: "sales", department: "销售部", published: false, revoked: true, opens: 3 });
+    assert.equal(projectSubtitle(pub, zh), "销售部 · 已发布 · 打开 3 次");
+    assert.equal(projectSubtitle(pub, en), "销售部 · Published · 3 opens");
+    assert.equal(projectSubtitle(outdated, zh), "销售部 · 有改动没发布 · 打开 3 次");
+    assert.equal(projectSubtitle(outdated, en), "销售部 · Unpublished changes · 3 opens");
+    assert.equal(projectSubtitle(revoked, zh), "销售部 · 已撤回");
+    assert.equal(projectSubtitle(revoked, en), "销售部 · Revoked");
+  }
+});
 test("slides open in /slides, free pages in /pages", () => {
   assert.equal(projectHref(s1), "/slides/s1");
   assert.equal(projectHref(g1), "/pages/g1");

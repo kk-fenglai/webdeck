@@ -1,7 +1,7 @@
 // Changing the password signs every other device out and keeps this one. The site's own actions, its sign-in page and
 // Auth.js run against a real database; a device is the session cookie its browser holds.
 import { actAs, form } from "./test-session";
-import { migrated } from "./db/test-db";
+import { migrated, relay } from "./db/test-db";
 import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -14,6 +14,7 @@ import { newEmailChange } from "./account";
 import { membershipForToken } from "./api-auth";
 import { hashToken } from "./api-tokens";
 import { db } from "./db";
+import { COMMIT } from "./db/relay";
 import { apiTokens, members, orgs, users, verificationTokens } from "./db/schema";
 import { DICT } from "./i18n/dict";
 import { hashUserPassword, verifyUserPassword } from "./password";
@@ -153,11 +154,11 @@ test("two changes at once: the password that was kept is the one whose device st
 const CHANGED = "密码已经改好，但这台设备没能重新登录。请用新密码登录。";
 const FAILURES: [name: string, email: string, fail: () => Promise<unknown>, over: () => Promise<unknown>][] = [
   ["the database stops answering", EMAIL, async () => {
-    const select = db.select.bind(db), site = db as unknown as { transaction: (run: unknown) => Promise<unknown> }, transaction = site.transaction.bind(db);
+    const select = db.select.bind(db);
     let gone = false;
-    mock.method(site, "transaction", (run: unknown) => transaction(run).finally(() => { gone = true; }));
+    relay.meanwhile = { on: COMMIT, run: async () => { gone = true; } };
     mock.method(db, "select", ((fields: never) => { if (gone) throw new Error("no connection"); return select(fields); }) as never);
-  }, async () => mock.restoreAll()],
+  }, async () => { relay.meanwhile = null; mock.restoreAll(); }],
   ["the sign-in address moves", "moved@example.com", async () => {
     await db.execute(sql`create function moved() returns trigger as 'begin new.email := ''moved@example.com''; return new; end' language plpgsql`);
     await db.execute(sql`create trigger moved before update of password_hash on users for each row execute function moved()`);

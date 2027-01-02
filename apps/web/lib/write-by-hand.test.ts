@@ -134,9 +134,9 @@ at("plain text keeps its characters, on an empty slide and in one with text; a t
   assert.equal(s.value(), first);
   // this was left to the browser once, and a reader saw no signs
   assert.ok(await s.paste("*一*"));
-  await s.tab.press(WORDS.zh.more);
+  await s.types("\n\n---\n\n");
   assert.ok(await s.paste("*二*"));
-  await s.tab.press(WORDS.zh.more);
+  await s.types("\n\n---\n\n");
   await s.paste("# 三\n\n**粗**");
   await s.stored(`${first}*一\\*\n\n---\n\n*二\\*\n\n---\n\n# 三\n\n**粗**\n`);
 });
@@ -183,12 +183,12 @@ for (const how of ["Copy", "Cut"] as const) for (const line of ["\n", "\r\n"]) a
   const first = s.value();
   const text = await s.takes(how, first.length);
   assert.equal(text, first);
-  if (how === "Copy") await s.tab.press(WORDS.zh.more);
+  if (how === "Copy") await s.types("\n\n---\n\n");
   assert.equal(await s.paste(text.replaceAll("\n", line)), false);
   const both = how === "Copy" ? `${first}\n\n---\n\n${first}` : first;
   assert.equal(s.value(), both);
   await s.stored(`${both}\n`);
-  await s.tab.press(WORDS.zh.more);
+  await s.types("\n\n---\n\n");
   assert.ok(await s.paste("A&amp;B"));
   await s.stored(`${both}\n\n---\n\nA\\&amp;B\n`);
 });
@@ -250,18 +250,12 @@ at("a paste between two slides selects the slide it made", async () => {
   assert.equal(s.tab.preview().current, 1);
 });
 
-at("the words for a new slide make one: behind the caret, or at the end when the box was left", async () => {
+at("typing --- in the box starts a new slide, and Add slide in the page list appends one", async () => {
   const s = await sits("en", { markdown: "# 甲\n", search: "?tab=text" });
-  await s.tab.press(WORDS.en.more);
-  assert.ok(document.activeElement === (s.tab.slideBox() as unknown), "one can type at once");
-  await s.types("乙");
+  await s.types("\n\n---\n\n乙");
   await s.stored("# 甲\n\n---\n\n乙\n");
-  s.at("# 甲".length);
-  let kept = false;
-  await s.tab.does(() => (s.tab.button(WORDS.en.more).props.onMouseDown as (e: object) => void)({ preventDefault() { kept = true; } }));
-  assert.ok(kept, "the caret stays in the box when the words are pressed");
-  await s.tab.press(WORDS.en.more);
-  assert.equal(s.value(), "# 甲\n\n---\n\n---\n\n乙");
+  await s.tab.press("Add slide");
+  await s.stored("# 甲\n\n---\n\n乙\n\n---\n\n## New Slide\n");
 });
 
 at("undo gives the empty slides back and saves that, redo brings the text again, from the box and from the buttons", async () => {

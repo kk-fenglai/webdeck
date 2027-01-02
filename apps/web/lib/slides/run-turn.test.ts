@@ -115,13 +115,13 @@ test("after two repairs the turn fails with the last call's own reason and saves
 
 test("a one-slide change that is cut off is asked for again, and its slide is shown once at its own place", async () => {
   const t = turn([
-    ["<slide>\n## 改到一半", end("truncated")],
-    [slide("## 改好的第三页"), "<reply>改了第三页</reply>", end()],
+    ['<slide replace="3">\n## 改到一半', end("truncated")],
+    ['<slide replace="3">\n## 改好的第三页\n</slide>', "<reply>改了第三页</reply>", end()],
   ], { slideIndex: 2 });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.slides(), [[2, "## 改好的第三页"]]);
   assert.equal(t.calls[1].repair?.kind, "retry");
-  assert.match(reportMessages(t.calls[1])[0].content, /Change only slide 3[\s\S]*output length limit/);
+  assert.match(reportMessages(t.calls[1])[0].content, /currently viewing slide 3[\s\S]*output length limit/);
 });
 
 test("a turn that keeps nothing starts over only once", async () => {
@@ -178,7 +178,7 @@ test("each part the model starts is reported as it opens, and saving is reported
 });
 
 test("a one-slide change reports the slide it is writing at its own place", async () => {
-  const t = turn([[ "<slide>\n## 二", "改\n</slide><reply>改好了</reply>", end()]], { slideIndex: 1 });
+  const t = turn([['<slide replace="2">\n## 二', "改\n</slide><reply>改好了</reply>", end()]], { slideIndex: 1 });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.events.filter((ev) => ev.type === "writing").map((ev) => ev.type === "writing" && ev.part === "slide" && ev.index), [1]);
 });
@@ -411,4 +411,139 @@ test("mock slides stream handles short follow-ups after a clarifying question (y
     assert.doesNotMatch(out, /<slide>/, `short decline should not write slides: ${instruction}`);
     assert.match(out, /<reply>[\s\S]+<\/reply>/, `short decline should include reply: ${instruction}`);
   }
+});
+
+test("slides prompts explain how to place uploaded images and preserve existing ones", () => {
+  for (const prompt of [REPORT_SYSTEM, PAGE_SYSTEM]) {
+    assert.match(prompt, /data-wd-file/);
+    assert.match(prompt, /data-wd-img/);
+    assert.match(prompt, /image="yes"/);
+  }
+});
+
+test("runTurn resolves uploaded data-wd-file slots in slides into data-wd-img before saving", async () => {
+  const seen: { files: string[]; generate: boolean }[] = [];
+  const io: TurnIo = {
+    stream: async function* () {
+      yield slide('# 封面\n\n<img data-wd-file="img-1" alt="产品照片">');
+      yield "<reply>已放好照片</reply>";
+      yield end();
+    },
+    resolveImages: async (o) => {
+      seen.push({ files: [...o.files], generate: o.generate });
+      return {
+        html: o.html.replace('data-wd-file="img-1"', 'data-wd-img="stored-img-1"'),
+        generated: 0, uploaded: 1, leftover: 0, over: 0, failed: 0, used: [],
+      };
+    },
+    save: async (t) => {
+      assert.deepEqual(t.slides, ['# 封面\n\n<img data-wd-img="stored-img-1" alt="产品照片">']);
+      return { versionId: "v1", markdown: t.slides.join("\n\n---\n\n"), data: { values: {}, charts: {} }, notices: [] };
+    },
+    reply: async () => {},
+    log: async () => {},
+    whyNotStart: async () => null,
+    charge: async () => null,
+    cards: async () => [],
+  };
+  const outcome = await runTurn({
+    deck: { id: "deck-1", orgId: "org-1", theme: "default", lang: "zh-CN", title: "产品册", markdown: "" } as typeof decks.$inferSelect,
+    org: { id: "org-1", name: "小王家具厂", brand: {}, settings: {} } as typeof orgs.$inferSelect,
+    userId: "user-1", turnId: "m-1", message: "把照片放第一页", slideIndex: null, uiLang: "zh",
+    slides: [], page: true, stored: [], data: { values: {}, charts: {} },
+    sources: [{ id: "img-1", name: "product.jpg", kind: "image", pages: [], sheets: null }],
+    mayAsk: true, signal: new AbortController().signal,
+  }, io);
+  assert.equal(outcome.status, "saved");
+  assert.deepEqual(seen, [{ files: ["img-1"], generate: false }]);
+});
+
+test("runTurn reports >10MB photo failure honestly, omits '已经改好了', and leaves no alt text on unchanged slides", async () => {
+  const { resolveImages } = await import("@/lib/pages/images");
+  const { MAX_IMAGE_BYTES } = await import("@/lib/pages/image-bytes");
+  const big = new Uint8Array(MAX_IMAGE_BYTES + 1);
+  let savedCalled = false;
+  let repliedWith = "";
+  const events: string[] = [];
+  const io: TurnIo = {
+    stream: async function* () {
+      yield slide('# 封面\n\n<img data-wd-file="big-1" alt="超大产品图">');
+      yield "<reply>已经改好了。</reply>";
+      yield end();
+    },
+    resolveImages: (o) => resolveImages(o, {
+      generate: async () => { throw new Error("no gen"); },
+      readFile: async () => ({ data: big, mime: "image/jpeg" }),
+      put: async () => { throw new Error("should not store"); },
+      insertImage: async () => { throw new Error("should not insert"); },
+      drawn: async () => 0,
+    }),
+    save: async () => { savedCalled = true; throw new Error("should not save unchanged slide"); },
+    reply: async (r) => { repliedWith = r.reply; },
+    log: async () => {},
+    whyNotStart: async () => null,
+    charge: async () => null,
+    cards: async () => [],
+  };
+  const outcome = await runTurn({
+    deck: { id: "deck-1", orgId: "org-1", theme: "default", lang: "zh-CN", title: "产品册", markdown: "# 封面" } as typeof decks.$inferSelect,
+    org: { id: "org-1", name: "小王家具厂", brand: {}, settings: {} } as typeof orgs.$inferSelect,
+    userId: "user-1", turnId: "m-big", message: "把照片放到第 1 页", slideIndex: null, uiLang: "zh",
+    slides: ["# 封面"], page: true, stored: [], data: { values: {}, charts: {} },
+    sources: [{ id: "big-1", name: "over10mb.jpg", kind: "image", pages: [], sheets: null }],
+    mayAsk: true, signal: new AbortController().signal,
+    onEvent: (ev) => { if (ev.type === "reply") events.push(ev.text); },
+  }, io);
+  assert.equal(savedCalled, false);
+  assert.equal(outcome.status, "replied");
+  assert.match(repliedWith, /没有放上/);
+  assert.match(repliedWith, /10\s*MB/);
+  assert.doesNotMatch(repliedWith, /已经改好了/);
+  assert.equal(events.at(-1), repliedWith);
+});
+
+test("runTurn strips failed data-wd-file tags and reports >10MB failure when saving other slide changes", async () => {
+  const { resolveImages } = await import("@/lib/pages/images");
+  const { MAX_IMAGE_BYTES } = await import("@/lib/pages/image-bytes");
+  const big = new Uint8Array(MAX_IMAGE_BYTES + 1);
+  let savedSlides: string[] = [];
+  let savedReply = "";
+  const io: TurnIo = {
+    stream: async function* () {
+      yield slide('# 新品发布\n\n<img data-wd-file="big-1" alt="超大产品图">');
+      yield slide('## 核心亮点\n\n- 实木框架');
+      yield "<reply>已生成两页幻灯片。</reply>";
+      yield end();
+    },
+    resolveImages: (o) => resolveImages(o, {
+      generate: async () => { throw new Error("no gen"); },
+      readFile: async () => ({ data: big, mime: "image/jpeg" }),
+      put: async () => { throw new Error("should not store"); },
+      insertImage: async () => { throw new Error("should not insert"); },
+      drawn: async () => 0,
+    }),
+    save: async (t) => {
+      savedSlides = t.slides;
+      savedReply = t.reply;
+      return { versionId: "v1", markdown: t.slides.join("\n\n---\n\n"), data: { values: {}, charts: {} }, notices: [] };
+    },
+    reply: async () => {},
+    log: async () => {},
+    whyNotStart: async () => null,
+    charge: async () => null,
+    cards: async () => [],
+  };
+  const outcome = await runTurn({
+    deck: { id: "deck-1", orgId: "org-1", theme: "default", lang: "zh-CN", title: "产品册", markdown: "" } as typeof decks.$inferSelect,
+    org: { id: "org-1", name: "小王家具厂", brand: {}, settings: {} } as typeof orgs.$inferSelect,
+    userId: "user-1", turnId: "m-big-2", message: "做一个两页产品册并放这张图", slideIndex: null, uiLang: "zh",
+    slides: [], page: true, stored: [], data: { values: {}, charts: {} },
+    sources: [{ id: "big-1", name: "over10mb.jpg", kind: "image", pages: [], sheets: null }],
+    mayAsk: true, signal: new AbortController().signal,
+  }, io);
+  assert.equal(outcome.status, "saved");
+  assert.doesNotMatch(savedSlides.join("\n"), /data-wd-file|超大产品图/);
+  assert.deepEqual(savedSlides, ["# 新品发布", "## 核心亮点\n\n- 实木框架"]);
+  assert.match(savedReply, /没有放上/);
+  assert.match(savedReply, /10\s*MB/);
 });

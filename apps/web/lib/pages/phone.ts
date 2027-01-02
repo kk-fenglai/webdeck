@@ -9,7 +9,24 @@ import { isZh } from "@/lib/privacy-note";
  * A folding phone is one while it is closed. What cannot be told from a phone counts as one: a small tablet with its display
  * made larger, and an iPad browsing privately in a window under 600, for which Safari gives the window as the screen.
  */
-export const ON_PHONE = String.raw`function onPhone(){var ua=navigator.userAgent;return /iPhone|iPod/.test(ua)||Math.min(screen.width,screen.height)<600&&(/Android|OpenHarmony/.test(ua)||/Macintosh|X11; Linux/.test(ua)&&matchMedia("(pointer: coarse)").matches)}`;
+export function isPhoneEnv(env: { userAgent: string; screenWidth: number; screenHeight: number; coarsePointer: boolean }): boolean {
+  return /iPhone|iPod/.test(env.userAgent)
+    || (Math.min(env.screenWidth, env.screenHeight) < 600
+      && (/Android|OpenHarmony/.test(env.userAgent) || (/Macintosh|X11; Linux/.test(env.userAgent) && env.coarsePointer)));
+}
+
+/** Browser-inline version of `isPhoneEnv` for the page and frame wrapper scripts (single source of truth). */
+export const ON_PHONE = `function onPhone(){return(${isPhoneEnv.toString()})({userAgent:navigator.userAgent,screenWidth:screen.width,screenHeight:screen.height,coarsePointer:matchMedia("(pointer: coarse)").matches})}`;
+
+export function isPhone(): boolean {
+  if (typeof navigator === "undefined" || typeof window === "undefined") return false;
+  return isPhoneEnv({
+    userAgent: navigator.userAgent,
+    screenWidth: window.screen.width,
+    screenHeight: window.screen.height,
+    coarsePointer: window.matchMedia?.("(pointer: coarse)").matches ?? false,
+  });
+}
 
 /** Runs in the page around. In time for the paper: while a browser prints it is too late to ask. A folding phone opens and closes. */
 export const PHONE_SCRIPT = `(function(){${ON_PHONE}

@@ -14,6 +14,7 @@ import nextConfig from "../next.config";
 import { proxy } from "../proxy";
 import { db } from "./db";
 import { decks, departments, members, orgs, users } from "./db/schema";
+import { msg, sentence } from "./i18n/errors";
 import { PATH_HEADER, safeNext } from "./next-path";
 import { requireMembership } from "./tenant";
 
@@ -150,13 +151,13 @@ test("the way to a finished page leads there and closes the window", async () =>
 });
 
 for (const [name, kind] of [["Slides", "slides"], ["Free page", "page"]] as const) {
-  test(`${name}: when it fails the window stays with all that was typed and says why, and the next press makes one`, async () => {
+  test(`${name}: when no answer comes the window stays with all that was typed and says that nobody knows, and the next press makes one`, async () => {
     const s = await site();
     await s.open();
     await s.choose(name);
     await s.fill("Project name", "Spring fair");
     await s.create({ offline: true });
-    assert.ok(s.has("Couldn't create it. Please try again."));
+    assert.ok(s.has(sentence("en", msg("save.unknown"))));
     assert.deepEqual([s.tab.window(), s.chosen(), s.field("Project name").props.value, s.ready(), await made()], ["New project", [name], "Spring fair", true, []]);
     await s.create();
     await s.create(); // the studio is on its way; one more press

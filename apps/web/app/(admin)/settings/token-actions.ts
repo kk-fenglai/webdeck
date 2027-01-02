@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, withTransaction } from "@/lib/db";
 import { apiTokens, users } from "@/lib/db/schema";
+import { logFailure, notSaved, writeRefused, type UserError } from "@/lib/errors";
 import { loginUrl } from "@/lib/next-path";
 import { currentUser, requireMembership, requireSpace } from "@/lib/tenant";
 import { disconnect } from "@/lib/connect/connections";
@@ -20,13 +21,14 @@ export async function createApiToken(space: string, name: string): Promise<{ ok:
     .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt)));
   if (live.length >= MAX_TOKENS) return { ok: false, error: msg("token.limit") };
   const { token, hash, prefix } = newToken();
-  const made = await withTransaction(async (tx) => {
+  const made = await withTransaction(async (tx): Promise<boolean> => {
     // whatever ends this sign-in meanwhile also revokes the account's tokens, and must not miss this one
     const [u] = await tx.select({ sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, m.user.id)).for("update");
     if (u?.sessionVersion !== user.sessionVersion) return false;
     await tx.insert(apiTokens).values({ userId: m.user.id, orgId: m.org.id, name: label, hash, prefix });
     return true;
-  });
+  }).catch(notSaved(msg("project.create"), msg("token.unknown"))).catch((e: UserError) => e.said);
+  if (typeof made === "object") return { ok: false, error: made };
   if (!made) redirect(loginUrl("/settings/account"));
   revalidatePath("/settings/account");
   return { ok: true, token };
@@ -41,8 +43,14 @@ export async function revokeApiToken(id: string): Promise<void> {
 }
 
 /** Ends the connection of an app the caller signed in to. Pages made with it stay. */
-export async function disconnectApp(id: string): Promise<void> {
+export async function disconnectApp(id: string): Promise<{ ok: true } | { ok: false; error: Message }> {
   const m = await requireMembership();
-  await disconnect(m.user.id, String(id));
+  try {
+    await disconnect(m.user.id, String(id));
+  } catch (e) {
+    logFailure("failed", e, { stage: "save" });
+    return { ok: false, error: writeRefused(e) ? msg("app.disconnect") : msg("step.unknown") };
+  }
   revalidatePath("/settings/account");
+  return { ok: true };
 }
